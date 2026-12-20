@@ -389,9 +389,15 @@ fn steps_editor(
     hairline(ui, LINE_SOFT);
     ui.add_space(10.0);
     ui.horizontal(|ui| {
-        if ui.add(egui::Button::new(RichText::new("+ SCHRITT").monospace().size(12.0).color(accent)).stroke(Stroke::NONE).fill(Color32::TRANSPARENT)).clicked() {
-            steps.push(Step { key: Some(String::new()), ..Default::default() });
-            *changed = true;
+        ui.spacing_mut().item_spacing.x = 18.0;
+        for (label, kind) in [("+ TASTE", Kind::Key), ("+ PAUSE", Kind::Delay), ("+ WIEDERHOLEN", Kind::Repeat), ("+ MAUSKLICK", Kind::Click)] {
+            let b = egui::Button::new(RichText::new(label).monospace().size(12.0).color(accent)).stroke(Stroke::NONE).fill(Color32::TRANSPARENT);
+            if ui.add(b).clicked() {
+                let mut step = Step::default();
+                set_kind(&mut step, kind);
+                steps.push(step);
+                *changed = true;
+            }
         }
     });
 }
@@ -837,7 +843,7 @@ impl App {
             ui.horizontal(|ui| {
                 primary_button(ui, "Speichern", accent);
                 ui.add(egui::Button::new(RichText::new("AUFNEHMEN").monospace().size(12.0).color(accent)).stroke(Stroke::new(1.0, accent_line(accent))));
-                ui.label(RichText::new("+ SCHRITT").monospace().size(12.0).color(accent));
+                ui.label(RichText::new("+ TASTE").monospace().size(12.0).color(accent));
             });
         });
     }
