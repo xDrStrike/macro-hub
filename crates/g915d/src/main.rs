@@ -1,9 +1,6 @@
-mod config;
-mod engine;
-mod keys;
-
+use g915d::{config, engine};
 use config::{gkey_bit, Macro, Mode};
-use hidpp::{find_hidpp_node, Device};
+use hidpp::{find_device_by_name, Device};
 use std::{
     collections::HashMap,
     process::exit,
@@ -14,8 +11,6 @@ use std::{
     thread,
     time::Duration,
 };
-
-const PID_G915_WIRED: u16 = 0xc33e;
 
 struct Running {
     stop: Arc<AtomicBool>,
@@ -67,17 +62,13 @@ fn session(
     shutdown: &Arc<Mutex<Option<(Device, u8)>>>,
     running: &mut HashMap<u8, Running>,
 ) -> std::io::Result<()> {
-    let path = find_hidpp_node(PID_G915_WIRED)?;
-    let mut dev = Device::open(&path, 0xff)?;
+    let mut dev = find_device_by_name("G915")?;
     let gkey = dev
         .feature_index(0x8010)?
         .ok_or_else(|| std::io::Error::other("Feature GKEY nicht unterstützt"))?;
-    if let Some(ob) = dev.feature_index(0x8100)? {
-        let _ = dev.call(ob, 1, &[2]); // Host-Modus
-    }
     dev.send(gkey, 2, &[1])?; // Software-Modus
     *shutdown.lock().unwrap() = Some((dev.try_clone()?, gkey));
-    println!("Verbunden: {} – G-Tasten aktiv", path.display());
+    println!("Verbunden: {} (Index {}) – G-Tasten aktiv", dev.path.display(), dev.index);
 
     let debug = std::env::var_os("G915_DEBUG").is_some();
     let mut prev = 0u8;
@@ -86,7 +77,7 @@ fn session(
         if debug && r.len() >= 5 && r[0] == 0x11 && r[2] == gkey {
             eprintln!("gkey-report {:02x?}", &r[..8]);
         }
-        if r.len() < 5 || r[0] != 0x11 || r[2] != gkey || r[3] >> 4 != 0 {
+        if r.len() < 5 || r[0] != 0x11 || r[1] != dev.index || r[2] != gkey || r[3] >> 4 != 0 {
             continue;
         }
         let mask = r[4];

@@ -1,0 +1,10 @@
+[package]
+name = "g915-hub"
+version = "0.1.0"
+edition = "2021"
+description = "GUI zum Bearbeiten der G915-G-Tasten-Makros"
+
+[dependencies]
+eframe = "0.38.1"
+g915d = { path = "../g915d" }
+toml = "1.2.3"

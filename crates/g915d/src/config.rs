@@ -1,7 +1,7 @@
-use serde::Deserialize;
-use std::{collections::HashMap, fs, path::PathBuf};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, fs, path::PathBuf};
 
-#[derive(Debug, Deserialize, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, Default, Clone, Copy, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     /// Einmal ausführen, wenn die Taste gedrückt wird
@@ -13,23 +13,29 @@ pub enum Mode {
     Toggle,
 }
 
-#[derive(Debug, Deserialize, Clone, Default)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
     /// Tastenkombination, z. B. "ctrl+shift+t" oder "a"
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
     /// Mausklick: left, right, middle, side, extra
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub click: Option<String>,
     /// Anzahl der Klicks (Standard 1)
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub count: Option<u32>,
     /// Pause in Millisekunden
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub delay_ms: Option<u64>,
     /// Anzahl der Wiederholungen der verschachtelten `steps`
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub repeat: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub steps: Option<Vec<Step>>,
 }
 
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Macro {
     #[serde(default)]
@@ -37,10 +43,10 @@ pub struct Macro {
     pub steps: Vec<Step>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Default)]
 pub struct Config {
     #[serde(default)]
-    pub keys: HashMap<String, Macro>,
+    pub keys: BTreeMap<String, Macro>,
 }
 
 pub fn config_path() -> PathBuf {
@@ -81,13 +87,26 @@ pub fn load() -> Result<Config, String> {
     }
     let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let cfg: Config = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    validate_config(&cfg)?;
+    Ok(cfg)
+}
+
+pub fn validate_config(cfg: &Config) -> Result<(), String> {
     for (name, m) in &cfg.keys {
         gkey_bit(name).ok_or_else(|| format!("unbekannte Taste '{name}' (erlaubt: G1-G5)"))?;
         for s in &m.steps {
             validate(s)?;
         }
     }
-    Ok(cfg)
+    Ok(())
+}
+
+pub fn save(cfg: &Config) -> Result<(), String> {
+    validate_config(cfg)?;
+    let path = config_path();
+    fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    let text = toml::to_string_pretty(cfg).map_err(|e| e.to_string())?;
+    fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// "G1" -> Bit-Maske 0x01 usw.

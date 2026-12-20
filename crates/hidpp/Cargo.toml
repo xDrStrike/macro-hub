@@ -5,3 +5,4 @@ edition = "2021"
 description = "Minimal HID++ 2.0 client for Logitech keyboards (hidraw, no extra deps)"
 
 [dependencies]
+libc = "0.2.192"

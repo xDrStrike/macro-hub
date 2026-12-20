@@ -2,6 +2,8 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
+use std::time::{Duration, Instant};
 use std::path::PathBuf;
 
 pub const LOGITECH_VID: u16 = 0x046d;
@@ -9,45 +11,70 @@ pub const REPORT_SHORT: u8 = 0x10; // 7 Bytes
 pub const REPORT_LONG: u8 = 0x11; // 20 Bytes
 const SW_ID: u8 = 0x07; // beliebige Software-ID, um eigene Antworten zu erkennen
 
-/// Sucht das hidraw-Interface mit HID++-Vendor-Collection (Usage Page 0xFF00, Report-ID 0x10)
-/// für die gegebene Product-ID.
-pub fn find_hidpp_node(pid: u16) -> io::Result<PathBuf> {
-    let want = format!("{:04X}:{:04X}", LOGITECH_VID, pid);
+/// Ein hidraw-Interface mit HID++-Vendor-Collection (Usage Page 0xFF00, Report-ID 0x10).
+#[derive(Debug, Clone)]
+pub struct Node {
+    pub path: PathBuf,
+    pub pid: u16,
+}
+
+/// Alle Logitech-hidraw-Interfaces mit HID++-Collection (Kabel-Geräte und Funk-Empfänger).
+pub fn hidpp_nodes() -> io::Result<Vec<Node>> {
+    let mut out = vec![];
     for entry in fs::read_dir("/sys/class/hidraw")? {
         let entry = entry?;
         let dev = entry.path().join("device");
         let uevent = fs::read_to_string(dev.join("uevent")).unwrap_or_default();
-        let is_dev = uevent.lines().any(|l| {
-            l.strip_prefix("HID_ID=")
-                .map(|v| v.to_uppercase().ends_with(&want.replace(':', ":0000")))
-                .unwrap_or(false)
-        });
-        if !is_dev {
+        let Some(id) = uevent.lines().find_map(|l| l.strip_prefix("HID_ID=")) else { continue };
+        let mut parts = id.split(':');
+        let (_bus, vid, pid) = (parts.next(), parts.next(), parts.next());
+        let (Some(vid), Some(pid)) = (vid, pid) else { continue };
+        let (Ok(vid), Ok(pid)) = (u32::from_str_radix(vid, 16), u32::from_str_radix(pid, 16)) else { continue };
+        if vid != LOGITECH_VID as u32 {
             continue;
         }
         let desc = fs::read(dev.join("report_descriptor")).unwrap_or_default();
         let vendor_page = desc.windows(3).any(|w| w == [0x06, 0x00, 0xff]);
         let has_id10 = desc.windows(2).any(|w| w == [0x85, 0x10]);
         if vendor_page && has_id10 {
-            return Ok(PathBuf::from("/dev").join(entry.file_name()));
+            out.push(Node { path: PathBuf::from("/dev").join(entry.file_name()), pid: pid as u16 });
         }
     }
-    Err(io::Error::new(io::ErrorKind::NotFound, "kein HID++-hidraw-Interface gefunden"))
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(out)
+}
+
+/// Sucht die Tastatur, deren Gerätename `name_part` enthält: erst per Kabel (Index 0xff),
+/// dann über Funk-Empfänger (Index 1..=6). Es werden nur Anfragen gesendet, die nichts verändern.
+pub fn find_device_by_name(name_part: &str) -> io::Result<Device> {
+    for node in hidpp_nodes()? {
+        let indices: Vec<u8> = if node.pid == 0xc33e { vec![0xff] } else { (1..=6).collect() };
+        for idx in indices {
+            let Ok(mut dev) = Device::open(&node.path, idx) else { continue };
+            if let Ok(name) = dev.device_name() {
+                if name.to_lowercase().contains(&name_part.to_lowercase()) {
+                    return Ok(dev);
+                }
+            }
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::NotFound, format!("kein Gerät mit Namen '{name_part}' gefunden")))
 }
 
 pub struct Device {
     file: File,
     pub index: u8,
+    pub path: PathBuf,
 }
 
 impl Device {
     pub fn open(path: &PathBuf, device_index: u8) -> io::Result<Self> {
         let file = OpenOptions::new().read(true).write(true).open(path)?;
-        Ok(Self { file, index: device_index })
+        Ok(Self { file, index: device_index, path: path.clone() })
     }
 
     pub fn try_clone(&self) -> io::Result<Self> {
-        Ok(Self { file: self.file.try_clone()?, index: self.index })
+        Ok(Self { file: self.file.try_clone()?, index: self.index, path: self.path.clone() })
     }
 
     /// Sendet eine Feature-Funktion ohne auf eine Antwort zu warten.
@@ -78,21 +105,55 @@ impl Device {
         msg[4..4 + params.len()].copy_from_slice(params);
         self.file.write_all(&msg)?;
 
-        let mut buf = [0u8; 64];
-        for _ in 0..50 {
-            let n = self.file.read(&mut buf)?;
-            if n < 4 || buf[1] != self.index {
+        let deadline = Instant::now() + Duration::from_millis(1500);
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            let Some(buf) = self.read_timeout(left)? else { break };
+            if buf.len() < 4 || buf[1] != self.index {
                 continue;
             }
-            if buf[2] == 0xFF {
+            if buf[2] == 0xFF && buf.len() > 5 {
                 // HID++-2.0-Fehlerantwort
                 return Err(io::Error::new(io::ErrorKind::Other, format!("HID++ Fehlercode 0x{:02x}", buf[5])));
             }
+            if buf[2] == 0x8F {
+                // HID++-1.0-Fehlerantwort (z. B. ungültiger Geräte-Index am Empfänger)
+                return Err(io::Error::new(io::ErrorKind::NotFound, "Gerät am Index nicht erreichbar"));
+            }
             if buf[2] == feature_index && buf[3] == ((function << 4) | SW_ID) {
-                return Ok(buf[4..n].to_vec());
+                return Ok(buf[4..].to_vec());
             }
         }
         Err(io::Error::new(io::ErrorKind::TimedOut, "keine Antwort"))
+    }
+
+    /// Liest einen Report, wartet höchstens `timeout`. `None` bei Timeout.
+    pub fn read_timeout(&mut self, timeout: Duration) -> io::Result<Option<Vec<u8>>> {
+        let mut pfd = libc::pollfd { fd: self.file.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+        let r = unsafe { libc::poll(&mut pfd, 1, ms) };
+        if r < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if r == 0 {
+            return Ok(None);
+        }
+        let mut buf = [0u8; 64];
+        let n = self.file.read(&mut buf)?;
+        Ok(Some(buf[..n].to_vec()))
+    }
+
+    /// Gerätename über Feature 0x0005 (DEVICE_NAME).
+    pub fn device_name(&mut self) -> io::Result<String> {
+        let idx = self.feature_index(0x0005)?.ok_or_else(|| io::Error::other("kein DEVICE_NAME"))?;
+        let len = self.call(idx, 0, &[])?[0] as usize;
+        let mut name = Vec::new();
+        while name.len() < len {
+            let chunk = self.call(idx, 1, &[name.len() as u8])?;
+            if chunk.is_empty() { break; }
+            name.extend(chunk.iter().take(len - name.len()).copied());
+        }
+        name.retain(|b| *b != 0);
+        Ok(String::from_utf8_lossy(&name).into_owned())
     }
 
     /// IRoot.GetFeature: Feature-ID -> Feature-Index (None, falls nicht unterstützt).
