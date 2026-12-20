@@ -43,7 +43,9 @@ struct App {
     cfg: Config,
     ui_cfg: UiConfig,
     view: View,
-    selected: usize,
+    selected: Option<String>,
+    rename_buf: String,
+    rename_for: Option<String>,
     status: String,
     dirty: bool,
     /// Id der Zeile, deren Tastenkombination gerade aufgenommen wird
@@ -70,13 +72,18 @@ impl App {
             Ok("about") => View::About,
             _ => View::Macros,
         };
-        let selected = std::env::var("G915_KEY").ok().and_then(|k| k.parse::<usize>().ok()).map(|k| k.saturating_sub(1).min(4)).unwrap_or(0);
+        let selected = std::env::var("G915_KEY")
+            .ok()
+            .and_then(|k| cfg.keys.get(&format!("G{k}")).cloned())
+            .or_else(|| cfg.macros.keys().next().cloned());
         let mut app = Self {
             cfg,
             hex_input: ui_cfg.accent.clone(),
             ui_cfg,
             view,
             selected,
+            rename_buf: String::new(),
+            rename_for: None,
             status,
             dirty: false,
             recording: None,
@@ -134,8 +141,8 @@ fn primary_button(ui: &mut egui::Ui, text: &str, accent: Color32) -> egui::Respo
 }
 
 /// Zeile in der G-Tasten-Liste.
-fn key_row(ui: &mut egui::Ui, key: &str, title: &str, sub: &str, selected: bool, accent: Color32) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::click());
+fn key_row(ui: &mut egui::Ui, key: &str, title: &str, sub: &str, selected: bool, accent: Color32, height: f32) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
     let p = ui.painter();
     if selected {
         p.rect_filled(rect, 0.0, RAISED);
@@ -163,18 +170,37 @@ fn key_row(ui: &mut egui::Ui, key: &str, title: &str, sub: &str, selected: bool,
     resp.clicked()
 }
 
-fn macro_summary(m: &Macro) -> (String, String) {
-    let mode = match m.mode {
+fn steps_label(n: usize) -> String {
+    if n == 1 { "1 Schritt".into() } else { format!("{n} Schritte") }
+}
+
+fn mode_name(mode: Mode) -> &'static str {
+    match mode {
         Mode::Once => "einmal",
         Mode::WhileHeld => "gehalten",
         Mode::Toggle => "umschalter",
-    };
-    if m.steps.len() == 1 {
-        if let Some(k) = m.steps[0].key.clone().filter(|k| !k.is_empty()) {
-            return (k, mode.to_string());
-        }
     }
-    (format!("{} Schritte", m.steps.len()), mode.to_string())
+}
+
+/// Zeile in der Makro-Bibliothek; rechts stehen die zugewiesenen G-Tasten.
+fn library_row(ui: &mut egui::Ui, title: &str, sub: &str, keys: &str, selected: bool, accent: Color32) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::click());
+    let p = ui.painter();
+    if selected {
+        p.rect_filled(rect, 0.0, RAISED);
+    } else if resp.hovered() {
+        p.rect_filled(rect, 0.0, SURFACE);
+    }
+    p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, LINE_SOFT));
+    let right = if keys.is_empty() { rect.right() - 20.0 } else { rect.right() - 36.0 - keys.chars().count() as f32 * 8.0 };
+    let clip = egui::Rect::from_min_max(rect.min, egui::pos2(right, rect.max.y));
+    let p = ui.painter().with_clip_rect(clip);
+    p.text(egui::pos2(rect.left() + 20.0, rect.center().y - 10.0), Align2::LEFT_CENTER, title, FontId::proportional(15.5), TEXT);
+    p.text(egui::pos2(rect.left() + 20.0, rect.center().y + 11.0), Align2::LEFT_CENTER, sub, FontId::monospace(13.0), if selected { accent } else { MUTED });
+    if !keys.is_empty() {
+        ui.painter().text(egui::pos2(rect.right() - 20.0, rect.center().y), Align2::RIGHT_CENTER, keys, FontId::monospace(13.0), accent);
+    }
+    resp.clicked()
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -467,19 +493,55 @@ impl eframe::App for App {
                     });
                     ui.add_space(10.0);
                     hairline(ui, LINE_SOFT);
-                    for (i, name) in GKEYS.iter().enumerate() {
-                        let (title, sub) = match self.cfg.keys.get(*name) {
-                            Some(m) => {
-                                let (t, s) = macro_summary(m);
-                                (t, s)
-                            }
+                    for key in GKEYS {
+                        let assigned = self.cfg.keys.get(key).cloned();
+                        let (title, sub) = match &assigned {
+                            Some(n) => (n.clone(), self.cfg.macros.get(n).map(|m| mode_name(m.mode).to_string()).unwrap_or_default()),
                             None => (String::new(), String::new()),
                         };
-                        if key_row(ui, name, &title, &sub, self.selected == i, accent) {
-                            self.selected = i;
-                            self.recording = None;
+                        let sel = assigned.is_some() && assigned == self.selected;
+                        if key_row(ui, key, &title, &sub, sel, accent, 52.0) {
+                            if let Some(n) = assigned {
+                                self.selected = Some(n);
+                                self.recording = None;
+                            }
                         }
                     }
+                    ui.add_space(18.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(20.0);
+                        label_caps(ui, "Makros");
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.add_space(14.0);
+                            if ui.add(egui::Button::new(RichText::new("+ NEU").monospace().size(12.0).color(accent)).stroke(Stroke::NONE).fill(Color32::TRANSPARENT)).clicked() {
+                                self.new_macro();
+                                changed = true;
+                            }
+                        });
+                    });
+                    ui.add_space(10.0);
+                    hairline(ui, LINE_SOFT);
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = Vec2::ZERO;
+                        if self.cfg.macros.is_empty() {
+                            ui.add_space(14.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(20.0);
+                                ui.label(RichText::new("Noch keine Makros.").color(MUTED));
+                            });
+                        }
+                        let names: Vec<String> = self.cfg.macros.keys().cloned().collect();
+                        for name in names {
+                            let m = &self.cfg.macros[&name];
+                            let sub = format!("{} · {}", mode_name(m.mode), steps_label(m.steps.len()));
+                            let keys: Vec<&str> = GKEYS.iter().copied().filter(|k| self.cfg.keys.get(*k) == Some(&name)).collect();
+                            let sel = self.selected.as_deref() == Some(name.as_str());
+                            if library_row(ui, &name, &sub, &keys.join(" "), sel, accent) {
+                                self.selected = Some(name.clone());
+                                self.recording = None;
+                            }
+                        }
+                    });
                 } else {
                     ui.add_space(18.0);
                     ui.horizontal(|ui| {
@@ -540,35 +602,110 @@ impl eframe::App for App {
 }
 
 impl App {
+    fn new_macro(&mut self) {
+        let name = config::unique_name(&self.cfg.macros, "Neues Makro");
+        self.cfg.macros.insert(
+            name.clone(),
+            Macro { mode: Mode::Once, steps: vec![Step { key: Some(String::new()), ..Default::default() }] },
+        );
+        self.selected = Some(name);
+        self.recording = None;
+    }
+
     fn macros_view(&mut self, ui: &mut egui::Ui, accent: Color32, captured: &mut Option<String>, changed: &mut bool) {
-        let name = GKEYS[self.selected];
-        label_caps(ui, &format!("Makro · {name}"));
-        ui.add_space(4.0);
-        if !self.cfg.keys.contains_key(name) {
-            ui.label(RichText::new(name).font(semibold(28.0)));
+        let Some(mut name) = self.selected.clone().filter(|n| self.cfg.macros.contains_key(n)) else {
+            label_caps(ui, "Makros");
+            ui.add_space(4.0);
+            ui.label(RichText::new("Kein Makro gewählt").font(semibold(28.0)));
             ui.add_space(12.0);
-            ui.label(RichText::new("Auf dieser Taste liegt noch kein Makro.").color(MUTED));
-            ui.add_space(8.0);
-            if primary_button(ui, "Makro anlegen", accent).clicked() {
-                self.cfg.keys.insert(
-                    name.to_string(),
-                    Macro { mode: Mode::Once, steps: vec![Step { key: Some(String::new()), ..Default::default() }] },
-                );
+            ui.label(RichText::new("Wähle links ein Makro oder lege ein neues an. Makros müssen keiner Taste zugewiesen sein.").color(MUTED));
+            ui.add_space(10.0);
+            if primary_button(ui, "+ Neues Makro", accent).clicked() {
+                self.new_macro();
                 *changed = true;
             }
             return;
+        };
+        if self.rename_for.as_deref() != Some(name.as_str()) {
+            self.rename_buf = name.clone();
+            self.rename_for = Some(name.clone());
         }
-        let mut delete = false;
-        if let Some(m) = self.cfg.keys.get_mut(name) {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(name).font(semibold(28.0)));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("Makro löschen").color(MUTED))).clicked() {
-                        delete = true;
-                    }
-                });
+        label_caps(ui, "Makro");
+        ui.add_space(4.0);
+        let (mut delete, mut duplicate) = (false, false);
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.rename_buf).font(semibold(28.0)).desired_width(420.0).hint_text("Name des Makros"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add(egui::Button::new(RichText::new("Löschen").color(MUTED))).clicked() {
+                    delete = true;
+                }
+                if ui.add(egui::Button::new(RichText::new("Duplizieren").color(MUTED))).clicked() {
+                    duplicate = true;
+                }
             });
-            ui.add_space(14.0);
+        });
+        // Umbenennen: sofort übernehmen, sobald der Name gültig und frei ist
+        let wanted = self.rename_buf.trim().to_string();
+        let mut name_err: Option<&str> = None;
+        if wanted != name {
+            if wanted.is_empty() {
+                name_err = Some("Der Name darf nicht leer sein.");
+            } else if self.cfg.macros.contains_key(&wanted) {
+                name_err = Some("Dieser Name ist schon vergeben.");
+            } else {
+                if let Some(m) = self.cfg.macros.remove(&name) {
+                    self.cfg.macros.insert(wanted.clone(), m);
+                }
+                for v in self.cfg.keys.values_mut() {
+                    if *v == name {
+                        *v = wanted.clone();
+                    }
+                }
+                self.selected = Some(wanted.clone());
+                self.rename_for = Some(wanted.clone());
+                name = wanted;
+                *changed = true;
+            }
+        }
+        if let Some(e) = name_err {
+            ui.label(RichText::new(e).color(WARN));
+        }
+        // Zuweisung an G-Tasten
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            label_caps(ui, "Zuweisung");
+            ui.add_space(8.0);
+            for key in GKEYS {
+                let owner = self.cfg.keys.get(key).cloned();
+                let mine = owner.as_deref() == Some(name.as_str());
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(46.0, 30.0), Sense::click());
+                let (fg, tip) = if mine {
+                    ui.painter().rect_filled(rect, 3.0, accent);
+                    (on_accent(accent), "Klick hebt die Zuweisung auf".to_string())
+                } else {
+                    ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, if resp.hovered() { MUTED } else { FIELD_LINE }), egui::StrokeKind::Inside);
+                    match &owner {
+                        Some(o) => (MUTED, format!("Belegt mit „{o}“ – Klick übernimmt die Taste")),
+                        None => (TEXT, "Frei – Klick weist diese Taste zu".to_string()),
+                    }
+                };
+                ui.painter().text(rect.center(), Align2::CENTER_CENTER, key, FontId::monospace(13.0), fg);
+                if resp.on_hover_text(tip).clicked() {
+                    if mine {
+                        self.cfg.keys.remove(key);
+                    } else {
+                        self.cfg.keys.insert(key.to_string(), name.clone());
+                    }
+                    *changed = true;
+                }
+            }
+            ui.add_space(8.0);
+            let used: Vec<&str> = GKEYS.iter().copied().filter(|k| self.cfg.keys.get(*k) == Some(&name)).collect();
+            let hint = if used.is_empty() { "Keiner Taste zugewiesen, nur gespeichert".to_string() } else { format!("Läuft auf {}", used.join(", ")) };
+            ui.label(RichText::new(hint).color(MUTED));
+        });
+        ui.add_space(14.0);
+        if let Some(m) = self.cfg.macros.get_mut(&name) {
             // Modus als Reiter mit Unterstrich
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 28.0;
@@ -601,8 +738,19 @@ impl App {
                 steps_editor(ui, &mut m.steps, &mut self.recording, captured, changed, accent);
             });
         }
+        if duplicate {
+            if let Some(m) = self.cfg.macros.get(&name).cloned() {
+                let copy = config::unique_name(&self.cfg.macros, &format!("{name} Kopie"));
+                self.cfg.macros.insert(copy.clone(), m);
+                self.selected = Some(copy);
+                self.recording = None;
+                *changed = true;
+            }
+        }
         if delete {
-            self.cfg.keys.remove(name);
+            self.cfg.macros.remove(&name);
+            self.cfg.keys.retain(|_, v| *v != name);
+            self.selected = self.cfg.macros.keys().next().cloned();
             self.recording = None;
             *changed = true;
         }

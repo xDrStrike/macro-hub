@@ -43,10 +43,39 @@ pub struct Macro {
     pub steps: Vec<Step>,
 }
 
+/// Makro-Bibliothek plus Zuweisung der G-Tasten.
+/// Datei-Format: `[macros."Name"]` mit mode/steps und `[keys]` mit `G1 = "Name"`.
 #[derive(Debug, Serialize, Deserialize, Default)]
 pub struct Config {
     #[serde(default)]
-    pub keys: BTreeMap<String, Macro>,
+    pub macros: BTreeMap<String, Macro>,
+    /// Taste ("G1".."G5") -> Makroname
+    #[serde(default)]
+    pub keys: BTreeMap<String, String>,
+}
+
+/// Altes Format: `[keys.G1]` enthielt das Makro direkt.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum KeyEntry {
+    Name(String),
+    Legacy(Macro),
+}
+
+#[derive(Deserialize, Default)]
+struct Raw {
+    #[serde(default)]
+    macros: BTreeMap<String, Macro>,
+    #[serde(default)]
+    keys: BTreeMap<String, KeyEntry>,
+}
+
+/// Freien Namen finden: "Basis", "Basis 2", "Basis 3", ...
+pub fn unique_name(macros: &BTreeMap<String, Macro>, base: &str) -> String {
+    if !macros.contains_key(base) {
+        return base.to_string();
+    }
+    (2..).map(|n| format!("{base} {n}")).find(|n| !macros.contains_key(n)).unwrap()
 }
 
 pub fn config_path() -> PathBuf {
@@ -57,7 +86,7 @@ pub fn config_path() -> PathBuf {
     base.join("g915-hub").join("config.toml")
 }
 
-pub const EXAMPLE: &str = r#"# G915 Macro Hub: Makros für G1-G5
+pub const EXAMPLE: &str = r#"# G915 Macro Hub: Makro-Bibliothek und Tastenzuweisung
 #
 # Schritte (steps):
 #   { key = "ctrl+shift+t" }          Tastenkombination
@@ -67,15 +96,13 @@ pub const EXAMPLE: &str = r#"# G915 Macro Hub: Makros für G1-G5
 #
 # mode: "once" (Standard), "while_held" (solange gehalten), "toggle" (an/aus)
 
-[keys.G1]
+[macros."Kopieren"]
 steps = [
   { key = "ctrl+c" },
 ]
 
-# Beispiel Autoklicker (solange G2 gehalten wird) – einkommentieren zum Ausprobieren:
-# [keys.G2]
-# mode = "while_held"
-# steps = [ { click = "left" }, { delay_ms = 50 } ]
+[keys]
+G1 = "Kopieren"
 "#;
 
 pub fn load() -> Result<Config, String> {
@@ -86,16 +113,42 @@ pub fn load() -> Result<Config, String> {
         eprintln!("Beispiel-Konfiguration angelegt: {}", path.display());
     }
     let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let cfg: Config = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Liest beide Formate; das alte `[keys.G1]`-Format wird in die Bibliothek übernommen.
+pub fn parse(text: &str) -> Result<Config, String> {
+    let raw: Raw = toml::from_str(text).map_err(|e| e.to_string())?;
+    let mut cfg = Config { macros: raw.macros, keys: BTreeMap::new() };
+    for (key, entry) in raw.keys {
+        match entry {
+            KeyEntry::Name(n) => {
+                cfg.keys.insert(key, n);
+            }
+            KeyEntry::Legacy(m) => {
+                let name = unique_name(&cfg.macros, &format!("Makro {key}"));
+                cfg.macros.insert(name.clone(), m);
+                cfg.keys.insert(key, name);
+            }
+        }
+    }
     validate_config(&cfg)?;
     Ok(cfg)
 }
 
 pub fn validate_config(cfg: &Config) -> Result<(), String> {
-    for (name, m) in &cfg.keys {
-        gkey_bit(name).ok_or_else(|| format!("unbekannte Taste '{name}' (erlaubt: G1-G5)"))?;
+    for (name, m) in &cfg.macros {
+        if name.trim().is_empty() {
+            return Err("Makroname darf nicht leer sein".into());
+        }
         for s in &m.steps {
-            validate(s)?;
+            validate(s).map_err(|e| format!("Makro '{name}': {e}"))?;
+        }
+    }
+    for (key, name) in &cfg.keys {
+        gkey_bit(key).ok_or_else(|| format!("unbekannte Taste '{key}' (erlaubt: G1-G5)"))?;
+        if !cfg.macros.contains_key(name) {
+            return Err(format!("Taste {key} verweist auf unbekanntes Makro '{name}'"));
         }
     }
     Ok(())
@@ -132,4 +185,69 @@ fn validate(s: &Step) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LEGACY: &str = r#"
+[keys.G1]
+mode = "toggle"
+
+[[keys.G1.steps]]
+key = "f"
+
+[[keys.G1.steps]]
+delay_ms = 1000
+"#;
+
+    #[test]
+    fn legacy_format_is_migrated_into_library() {
+        let cfg = parse(LEGACY).unwrap();
+        assert_eq!(cfg.keys["G1"], "Makro G1");
+        let m = &cfg.macros["Makro G1"];
+        assert_eq!(m.mode, Mode::Toggle);
+        assert_eq!(m.steps.len(), 2);
+    }
+
+    #[test]
+    fn new_format_roundtrips_with_unassigned_macros() {
+        let mut cfg = parse(LEGACY).unwrap();
+        cfg.macros.insert(
+            "Ungenutzt mit Umlaut äöü".into(),
+            Macro { mode: Mode::Once, steps: vec![Step { key: Some("a".into()), ..Default::default() }] },
+        );
+        let text = toml::to_string_pretty(&cfg).unwrap();
+        let back = parse(&text).unwrap();
+        assert_eq!(back.macros.len(), 2);
+        assert!(back.macros.contains_key("Ungenutzt mit Umlaut äöü"));
+        assert_eq!(back.keys.len(), 1);
+        assert_eq!(back.keys["G1"], "Makro G1");
+    }
+
+    #[test]
+    fn unknown_reference_is_rejected() {
+        let err = parse("[keys]\nG2 = \"gibt es nicht\"\n").unwrap_err();
+        assert!(err.contains("unbekanntes Makro"), "{err}");
+    }
+
+    #[test]
+    fn invalid_key_name_is_rejected() {
+        let err = parse("[macros.A]\nsteps = []\n[keys]\nG9 = \"A\"\n").unwrap_err();
+        assert!(err.contains("G9"), "{err}");
+    }
+
+    #[test]
+    fn unique_name_counts_up() {
+        let mut m = BTreeMap::new();
+        m.insert("Neues Makro".to_string(), Macro { mode: Mode::Once, steps: vec![] });
+        assert_eq!(unique_name(&m, "Neues Makro"), "Neues Makro 2");
+        assert_eq!(unique_name(&m, "Anderes"), "Anderes");
+    }
+
+    #[test]
+    fn example_config_is_valid() {
+        assert!(parse(EXAMPLE).is_ok());
+    }
 }

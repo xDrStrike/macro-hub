@@ -58,7 +58,10 @@ fn main() {
 }
 
 fn to_macros(cfg: &config::Config) -> HashMap<u8, Macro> {
-    cfg.keys.iter().map(|(k, m)| (gkey_bit(k).unwrap(), m.clone())).collect()
+    cfg.keys
+        .iter()
+        .filter_map(|(k, name)| Some((gkey_bit(k)?, cfg.macros.get(name)?.clone())))
+        .collect()
 }
 
 fn mtime() -> Option<SystemTime> {

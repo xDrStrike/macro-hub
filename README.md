@@ -20,6 +20,9 @@ Schlanker G-Hub-Ersatz für Linux, nur für die Logitech G915 (G-Tasten-Makros),
 
 ## Daemon `g915d`
 Konfiguration: `~/.config/g915-hub/config.toml` (wird beim ersten Start mit Beispiel angelegt).
+Makros liegen als benannte Bibliothek in `[macros."Name"]`, die Tasten verweisen darauf:
+`[keys]` mit `G1 = "Name"`. Makros ohne Zuweisung sind erlaubt. Das alte Format `[keys.G1]` wird
+beim Laden automatisch übernommen.
 Schritte: `key` (Kombi, z. B. `ctrl+shift+t`), `click` (left/right/middle/side/extra, `count`),
 `delay_ms`, `repeat` + `steps`. Modus pro Taste: `once`, `while_held`, `toggle`.
 `G915_DEBUG=1` gibt rohe G-Tasten-Reports aus.
