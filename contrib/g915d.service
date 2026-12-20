@@ -1,0 +1,10 @@
+[Unit]
+Description=G915 G-Tasten-Makro-Daemon (g915-hub)
+
+[Service]
+ExecStart=%h/.local/bin/g915d
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

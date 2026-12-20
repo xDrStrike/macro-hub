@@ -17,3 +17,17 @@ Schlanker G-Hub-Ersatz für Linux, nur für die Logitech G915 (G-Tasten-Makros),
 - G-Tasten-Event: `11 ff <idx> 00 <Maske>`; Bit 0..4 = G1..G5, Maske 0 = losgelassen
 - Software-Modus beim Beenden wieder abschalten (`gkeys`-Beispiel macht das)
 - Läuft parallel zu OpenRGB ohne Konflikt
+
+## Daemon `g915d`
+Konfiguration: `~/.config/g915-hub/config.toml` (wird beim ersten Start mit Beispiel angelegt).
+Schritte: `key` (Kombi, z. B. `ctrl+shift+t`), `click` (left/right/middle/side/extra, `count`),
+`delay_ms`, `repeat` + `steps`. Modus pro Taste: `once`, `while_held`, `toggle`.
+`G915_DEBUG=1` gibt rohe G-Tasten-Reports aus.
+
+Installation:
+```
+cargo install --path crates/g915d --root ~/.local
+mkdir -p ~/.config/systemd/user && cp contrib/g915d.service ~/.config/systemd/user/
+systemctl --user enable --now g915d
+```
+Voraussetzung: Benutzer in Gruppe `input` (für /dev/hidraw* und /dev/uinput).
