@@ -6,8 +6,9 @@ use std::{
     process::exit,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, RwLock,
     },
+    time::SystemTime,
     thread,
     time::Duration,
 };
@@ -29,9 +30,9 @@ fn main() {
         eprintln!("uinput nicht verfügbar: {e} (Gruppe `input`? /dev/uinput vorhanden?)");
         exit(1);
     }));
-    let macros: HashMap<u8, Macro> =
-        cfg.keys.iter().map(|(k, m)| (gkey_bit(k).unwrap(), m.clone())).collect();
-    println!("{} Makro(s) geladen: {}", macros.len(), config::config_path().display());
+    let macros = Arc::new(RwLock::new(to_macros(&cfg)));
+    println!("{} Makro(s) geladen: {}", macros.read().unwrap().len(), config::config_path().display());
+    spawn_reloader(macros.clone());
 
     // Beim Beenden den Software-Modus abschalten, damit G-Tasten wieder normal sind.
     let shutdown: Arc<Mutex<Option<(Device, u8)>>> = Arc::new(Mutex::new(None));
@@ -56,8 +57,42 @@ fn main() {
     }
 }
 
+fn to_macros(cfg: &config::Config) -> HashMap<u8, Macro> {
+    cfg.keys.iter().map(|(k, m)| (gkey_bit(k).unwrap(), m.clone())).collect()
+}
+
+fn mtime() -> Option<SystemTime> {
+    std::fs::metadata(config::config_path()).and_then(|m| m.modified()).ok()
+}
+
+/// Prüft die Konfigurationsdatei jede Sekunde und übernimmt Änderungen.
+/// Bei einer fehlerhaften Datei bleiben die bisherigen Makros aktiv.
+fn spawn_reloader(macros: Arc<RwLock<HashMap<u8, Macro>>>) {
+    thread::spawn(move || {
+        let mut last = mtime();
+        loop {
+            thread::sleep(Duration::from_secs(1));
+            let now = mtime();
+            if now == last {
+                continue;
+            }
+            // kurz warten, falls die Datei gerade noch geschrieben wird
+            thread::sleep(Duration::from_millis(150));
+            last = mtime();
+            match config::load() {
+                Ok(cfg) => {
+                    let new = to_macros(&cfg);
+                    println!("Konfiguration neu geladen: {} Makro(s)", new.len());
+                    *macros.write().unwrap() = new;
+                }
+                Err(e) => eprintln!("Neu laden fehlgeschlagen, alte Makros bleiben aktiv: {e}"),
+            }
+        }
+    });
+}
+
 fn session(
-    macros: &HashMap<u8, Macro>,
+    macros: &RwLock<HashMap<u8, Macro>>,
     out: &Arc<Mutex<engine::Output>>,
     shutdown: &Arc<Mutex<Option<(Device, u8)>>>,
     running: &mut HashMap<u8, Running>,
@@ -83,6 +118,7 @@ fn session(
         let mask = r[4];
         let (pressed, released) = (mask & !prev, prev & !mask);
         prev = mask;
+        let macros = macros.read().unwrap();
         for bit in (0..5).map(|i| 1u8 << i) {
             if let Some(m) = macros.get(&bit) {
                 if pressed & bit != 0 {

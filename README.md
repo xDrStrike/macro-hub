@@ -23,6 +23,7 @@ Konfiguration: `~/.config/g915-hub/config.toml` (wird beim ersten Start mit Beis
 Schritte: `key` (Kombi, z. B. `ctrl+shift+t`), `click` (left/right/middle/side/extra, `count`),
 `delay_ms`, `repeat` + `steps`. Modus pro Taste: `once`, `while_held`, `toggle`.
 `G915_DEBUG=1` gibt rohe G-Tasten-Reports aus.
+Änderungen an der Datei (z. B. per GUI gespeichert) übernimmt der Daemon automatisch; bei Fehlern bleiben die alten Makros aktiv.
 
 Installation:
 ```

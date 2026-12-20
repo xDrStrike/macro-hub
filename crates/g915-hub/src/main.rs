@@ -221,7 +221,7 @@ impl eframe::App for App {
                     match config::save(&self.cfg) {
                         Ok(()) => {
                             self.dirty = false;
-                            self.status = "Gespeichert – Daemon neu starten, damit es greift.".into();
+                            self.status = "Gespeichert – ein laufender Daemon übernimmt die Änderung automatisch.".into();
                         }
                         Err(e) => self.status = format!("Nicht gespeichert: {e}"),
                     }
