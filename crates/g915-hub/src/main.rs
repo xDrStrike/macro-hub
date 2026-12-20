@@ -15,11 +15,11 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1120.0, 720.0])
             .with_app_id("g915-hub")
-            .with_title("G915 micro hub"),
+            .with_title("G915 Macro Hub"),
         ..Default::default()
     };
     eframe::run_native(
-        "G915 micro hub",
+        "G915 Macro Hub",
         options,
         Box::new(|cc| {
             let app = App::new();
@@ -412,7 +412,7 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(20, 10)))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("G915 MICRO HUB").font(mono_medium(14.0)));
+                    ui.label(RichText::new("G915 MACRO HUB").font(mono_medium(14.0)));
                     if self.view != View::Macros {
                         ui.add_space(14.0);
                         label_caps(ui, "Einstellungen");

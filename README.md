@@ -1,4 +1,4 @@
-# G915-micro-hub
+# G915 Macro Hub
 
 Schlanker G-Hub-Ersatz für Linux, nur für die Logitech G915 (G-Tasten-Makros), in Rust.
 
@@ -30,7 +30,7 @@ Installation (Daemon, GUI, Dienst, Menüeintrag und Icon für den aktuellen Benu
 ./contrib/install.sh
 systemctl --user restart g915d
 ```
-Danach erscheint „G915 micro hub“ im Anwendungsmenü.
+Danach erscheint „G915 Macro Hub“ im Anwendungsmenü.
 Voraussetzung: Benutzer in Gruppe `input` (für /dev/hidraw* und /dev/uinput).
 
 ## GUI `g915-hub`

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=G915 micro hub
+Name=G915 Macro Hub
 GenericName=G-Tasten-Makros
 Comment=Makros für die G-Tasten der Logitech G915
 Exec=g915-hub
