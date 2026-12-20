@@ -39,7 +39,11 @@ pub fn query() -> Status {
                 "ActiveState" => st.active = v.to_string(),
                 "UnitFileState" => st.enabled = v == "enabled",
                 "MainPID" => st.pid = v.parse().ok().filter(|p| *p != 0),
-                "ActiveEnterTimestamp" if !v.is_empty() => st.since = Some(v.to_string()),
+                "ActiveEnterTimestamp" if !v.is_empty() => {
+                    // "Sun 2026-12-20 19:10:21 CET" -> "2026-12-20 19:10:21"
+                    let parts: Vec<&str> = v.split_whitespace().collect();
+                    st.since = Some(if parts.len() >= 3 { format!("{} {}", parts[1], parts[2]) } else { v.to_string() });
+                }
                 _ => {}
             }
         }
