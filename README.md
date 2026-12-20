@@ -10,3 +10,10 @@ Schlanker G-Hub-Ersatz für Linux, nur für die Logitech G915 (G-Tasten-Makros),
 1. G-Tasten per HID++ (Feature 0x8010) in den Software-Modus schalten und Events lesen
 2. Daemon `g915d`: Makros aus TOML per uinput ausführen (systemd-User-Service)
 3. GUI zum Erstellen der Makros
+
+## Protokoll-Notizen (G915, USB, Device-Index 0xff)
+- HID++-Node: hidraw-Interface mit Usage Page 0xFF00 und Report-ID 0x10
+- Feature 0x8010 (GKEY): `getCount` -> 5; Funktion 2 mit Param `01` schaltet den Software-Modus an
+- G-Tasten-Event: `11 ff <idx> 00 <Maske>`; Bit 0..4 = G1..G5, Maske 0 = losgelassen
+- Software-Modus beim Beenden wieder abschalten (`gkeys`-Beispiel macht das)
+- Läuft parallel zu OpenRGB ohne Konflikt

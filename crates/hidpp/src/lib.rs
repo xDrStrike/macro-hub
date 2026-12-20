@@ -46,6 +46,28 @@ impl Device {
         Ok(Self { file, index: device_index })
     }
 
+    pub fn try_clone(&self) -> io::Result<Self> {
+        Ok(Self { file: self.file.try_clone()?, index: self.index })
+    }
+
+    /// Sendet eine Feature-Funktion ohne auf eine Antwort zu warten.
+    pub fn send(&mut self, feature_index: u8, function: u8, params: &[u8]) -> io::Result<()> {
+        let mut msg = [0u8; 20];
+        msg[0] = REPORT_LONG;
+        msg[1] = self.index;
+        msg[2] = feature_index;
+        msg[3] = (function << 4) | SW_ID;
+        msg[4..4 + params.len()].copy_from_slice(params);
+        self.file.write_all(&msg)
+    }
+
+    /// Liest einen rohen Report (blockierend).
+    pub fn read_report(&mut self) -> io::Result<Vec<u8>> {
+        let mut buf = [0u8; 64];
+        let n = self.file.read(&mut buf)?;
+        Ok(buf[..n].to_vec())
+    }
+
     /// Sendet eine Feature-Funktion und wartet auf die passende Antwort.
     pub fn call(&mut self, feature_index: u8, function: u8, params: &[u8]) -> io::Result<Vec<u8>> {
         let mut msg = [0u8; 20];
