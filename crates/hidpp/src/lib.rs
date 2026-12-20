@@ -47,12 +47,16 @@ pub fn hidpp_nodes() -> io::Result<Vec<Node>> {
 /// Sucht die Tastatur, deren Gerätename `name_part` enthält: erst per Kabel (Index 0xff),
 /// dann über Funk-Empfänger (Index 1..=6). Es werden nur Anfragen gesendet, die nichts verändern.
 pub fn find_device_by_name(name_part: &str) -> io::Result<Device> {
-    for node in hidpp_nodes()? {
+    let mut nodes = hidpp_nodes()?;
+    nodes.sort_by_key(|n| n.pid != 0xc33e); // Kabelgeräte zuerst
+    for node in nodes {
         let indices: Vec<u8> = if node.pid == 0xc33e { vec![0xff] } else { (1..=6).collect() };
         for idx in indices {
             let Ok(mut dev) = Device::open(&node.path, idx) else { continue };
+            dev.timeout = Duration::from_millis(300);
             if let Ok(name) = dev.device_name() {
                 if name.to_lowercase().contains(&name_part.to_lowercase()) {
+                    dev.timeout = Duration::from_millis(1500);
                     return Ok(dev);
                 }
             }
@@ -65,16 +69,18 @@ pub struct Device {
     file: File,
     pub index: u8,
     pub path: PathBuf,
+    /// Wartezeit auf Antworten in `call`
+    pub timeout: Duration,
 }
 
 impl Device {
     pub fn open(path: &PathBuf, device_index: u8) -> io::Result<Self> {
         let file = OpenOptions::new().read(true).write(true).open(path)?;
-        Ok(Self { file, index: device_index, path: path.clone() })
+        Ok(Self { file, index: device_index, path: path.clone(), timeout: Duration::from_millis(1500) })
     }
 
     pub fn try_clone(&self) -> io::Result<Self> {
-        Ok(Self { file: self.file.try_clone()?, index: self.index, path: self.path.clone() })
+        Ok(Self { file: self.file.try_clone()?, index: self.index, path: self.path.clone(), timeout: self.timeout })
     }
 
     /// Sendet eine Feature-Funktion ohne auf eine Antwort zu warten.
@@ -105,7 +111,7 @@ impl Device {
         msg[4..4 + params.len()].copy_from_slice(params);
         self.file.write_all(&msg)?;
 
-        let deadline = Instant::now() + Duration::from_millis(1500);
+        let deadline = Instant::now() + self.timeout;
         while let Some(left) = deadline.checked_duration_since(Instant::now()) {
             let Some(buf) = self.read_timeout(left)? else { break };
             if buf.len() < 4 || buf[1] != self.index {
