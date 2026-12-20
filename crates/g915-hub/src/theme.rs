@@ -1,4 +1,5 @@
-use eframe::egui::{self, Color32, CornerRadius, Stroke};
+use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle};
+use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf};
 
@@ -25,11 +26,20 @@ pub const PRESETS: [(&str, &str); 6] = [
 #[derive(Serialize, Deserialize, Clone)]
 pub struct UiConfig {
     pub accent: String,
+    /// Skalierung der gesamten Oberfläche (1.0 = egui-Standard)
+    #[serde(default = "default_scale")]
+    pub scale: f32,
 }
+
+fn default_scale() -> f32 {
+    1.2
+}
+
+pub const SCALES: [(&str, f32); 3] = [("100 %", 1.0), ("120 %", 1.2), ("140 %", 1.4)];
 
 impl Default for UiConfig {
     fn default() -> Self {
-        Self { accent: DEFAULT_ACCENT.into() }
+        Self { accent: DEFAULT_ACCENT.into(), scale: default_scale() }
     }
 }
 
@@ -77,7 +87,53 @@ pub fn accent_line(c: Color32) -> Color32 {
     Color32::from_rgb(m(c.r(), BG.r()), m(c.g(), BG.g()), m(c.b(), BG.b()))
 }
 
-pub fn apply(ctx: &egui::Context, accent: Color32) {
+pub fn semibold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("semibold".into()))
+}
+
+pub fn mono_medium(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("mono-medium".into()))
+}
+
+/// IBM Plex (SIL Open Font License, siehe assets/fonts/OFL.txt) einbetten.
+pub fn install_fonts(ctx: &egui::Context) {
+    let mut f = FontDefinitions::default();
+    let add = |f: &mut FontDefinitions, name: &str, bytes: &'static [u8]| {
+        f.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
+    };
+    add(&mut f, "plex-sans", include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"));
+    add(&mut f, "plex-sans-semibold", include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"));
+    add(&mut f, "plex-mono", include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf"));
+    add(&mut f, "plex-mono-medium", include_bytes!("../assets/fonts/IBMPlexMono-Medium.ttf"));
+    f.families.entry(FontFamily::Proportional).or_default().insert(0, "plex-sans".into());
+    f.families.entry(FontFamily::Monospace).or_default().insert(0, "plex-mono".into());
+    // Standardschriften bleiben als Fallback (Pfeile, Sonderzeichen)
+    let fallback_prop = f.families[&FontFamily::Proportional].clone();
+    let fallback_mono = f.families[&FontFamily::Monospace].clone();
+    let mut semi = vec!["plex-sans-semibold".to_string()];
+    semi.extend(fallback_prop);
+    f.families.insert(FontFamily::Name("semibold".into()), semi);
+    let mut med = vec!["plex-mono-medium".to_string()];
+    med.extend(fallback_mono);
+    f.families.insert(FontFamily::Name("mono-medium".into()), med);
+    ctx.set_fonts(f);
+}
+
+pub fn apply(ctx: &egui::Context, accent: Color32, scale: f32) {
+    ctx.set_zoom_factor(scale);
+    ctx.global_style_mut(|s| {
+        s.text_styles = [
+            (TextStyle::Heading, FontId::new(26.0, FontFamily::Name("semibold".into()))),
+            (TextStyle::Body, FontId::proportional(14.5)),
+            (TextStyle::Button, FontId::proportional(14.5)),
+            (TextStyle::Small, FontId::proportional(12.0)),
+            (TextStyle::Monospace, FontId::monospace(13.5)),
+        ]
+        .into();
+        s.spacing.item_spacing = egui::vec2(10.0, 8.0);
+        s.spacing.button_padding = egui::vec2(12.0, 6.0);
+        s.spacing.interact_size = egui::vec2(40.0, 30.0);
+    });
     let mut v = egui::Visuals::dark();
     v.panel_fill = BG;
     v.window_fill = SURFACE;

@@ -22,7 +22,8 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             let app = App::new();
-            theme::apply(&cc.egui_ctx, app.ui_cfg.color());
+            theme::install_fonts(&cc.egui_ctx);
+            theme::apply(&cc.egui_ctx, app.ui_cfg.color(), app.ui_cfg.scale);
             Ok(Box::new(app))
         }),
     )
@@ -89,7 +90,7 @@ impl App {
         if parse_hex(hex).is_some() {
             self.ui_cfg.accent = hex.to_lowercase();
             self.hex_input = self.ui_cfg.accent.clone();
-            theme::apply(ctx, self.ui_cfg.color());
+            theme::apply(ctx, self.ui_cfg.color(), self.ui_cfg.scale);
             if let Err(e) = self.ui_cfg.save() {
                 self.status = format!("Farbe nicht gespeichert: {e}");
             }
@@ -103,7 +104,7 @@ impl App {
 }
 
 fn label_caps(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text.to_uppercase()).monospace().size(11.0).color(MUTED));
+    ui.label(RichText::new(text.to_uppercase()).monospace().size(12.0).color(MUTED));
 }
 
 fn hairline(ui: &mut egui::Ui, color: Color32) {
@@ -113,7 +114,7 @@ fn hairline(ui: &mut egui::Ui, color: Color32) {
 
 fn primary_button(ui: &mut egui::Ui, text: &str, accent: Color32) -> egui::Response {
     ui.add(
-        egui::Button::new(RichText::new(text).strong().color(on_accent(accent)))
+        egui::Button::new(RichText::new(text).font(semibold(14.5)).color(on_accent(accent)))
             .fill(accent)
             .stroke(Stroke::NONE)
             .min_size(Vec2::new(0.0, 28.0)),
@@ -122,7 +123,7 @@ fn primary_button(ui: &mut egui::Ui, text: &str, accent: Color32) -> egui::Respo
 
 /// Zeile in der G-Tasten-Liste.
 fn key_row(ui: &mut egui::Ui, key: &str, title: &str, sub: &str, selected: bool, accent: Color32) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::click());
     let p = ui.painter();
     if selected {
         p.rect_filled(rect, 0.0, RAISED);
@@ -130,7 +131,7 @@ fn key_row(ui: &mut egui::Ui, key: &str, title: &str, sub: &str, selected: bool,
         p.rect_filled(rect, 0.0, SURFACE);
     }
     p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, LINE_SOFT));
-    let kb = egui::Rect::from_center_size(rect.left_center() + Vec2::new(20.0 + 15.0, 0.0), Vec2::splat(30.0));
+    let kb = egui::Rect::from_center_size(rect.left_center() + Vec2::new(20.0 + 15.0, 0.0), Vec2::splat(34.0));
     let empty = sub.is_empty();
     if selected {
         p.rect_filled(kb, 3.0, accent);
@@ -138,14 +139,14 @@ fn key_row(ui: &mut egui::Ui, key: &str, title: &str, sub: &str, selected: bool,
         p.rect_stroke(kb, 3.0, Stroke::new(1.0, FIELD_LINE), egui::StrokeKind::Inside);
     }
     let kc = if selected { on_accent(accent) } else if empty { MUTED } else { TEXT };
-    p.text(kb.center(), Align2::CENTER_CENTER, key, FontId::monospace(12.0), kc);
+    p.text(kb.center(), Align2::CENTER_CENTER, key, FontId::monospace(13.0), kc);
     let x = kb.right() + 12.0;
     if empty {
-        p.text(egui::pos2(x, rect.center().y), Align2::LEFT_CENTER, "unbelegt", FontId::proportional(14.0), MUTED);
+        p.text(egui::pos2(x, rect.center().y), Align2::LEFT_CENTER, "unbelegt", FontId::proportional(15.5), MUTED);
     } else {
-        p.text(egui::pos2(x, rect.center().y - 9.0), Align2::LEFT_CENTER, title, FontId::proportional(14.0), TEXT);
+        p.text(egui::pos2(x, rect.center().y - 10.0), Align2::LEFT_CENTER, title, FontId::proportional(15.5), TEXT);
         let subc = if selected { accent } else { MUTED };
-        p.text(egui::pos2(x, rect.center().y + 9.0), Align2::LEFT_CENTER, sub, FontId::monospace(12.0), subc);
+        p.text(egui::pos2(x, rect.center().y + 11.0), Align2::LEFT_CENTER, sub, FontId::monospace(13.0), subc);
     }
     resp.clicked()
 }
@@ -390,7 +391,7 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(20, 10)))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("G915 MICRO HUB").monospace().strong().size(13.0));
+                    ui.label(RichText::new("G915 MICRO HUB").font(mono_medium(14.0)));
                     if self.view != View::Macros {
                         ui.add_space(14.0);
                         label_caps(ui, "Einstellungen");
@@ -428,7 +429,7 @@ impl eframe::App for App {
         egui::Panel::bottom("bottom")
             .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(20, 6)))
             .show(ui, |ui| {
-                ui.label(RichText::new(self.status.to_uppercase()).monospace().size(11.0).color(MUTED));
+                ui.label(RichText::new(self.status.to_uppercase()).monospace().size(12.0).color(MUTED));
             });
 
         egui::Panel::left("side")
@@ -467,7 +468,7 @@ impl eframe::App for App {
                     ui.add_space(10.0);
                     hairline(ui, LINE_SOFT);
                     for (v, name) in [(View::Appearance, "Darstellung"), (View::Device, "Gerät")] {
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
                         let sel = self.view == v;
                         if sel {
                             ui.painter().rect_filled(rect, 0.0, RAISED);
@@ -490,8 +491,12 @@ impl eframe::App for App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(36, 26))).show(ui, |ui| {
             match self.view {
                 View::Macros => self.macros_view(ui, accent, &mut captured, &mut changed),
-                View::Appearance => self.appearance_view(ui, &ctx, accent),
-                View::Device => self.device_view(ui, accent),
+                View::Appearance => {
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.appearance_view(ui, &ctx, accent));
+                }
+                View::Device => {
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.device_view(ui, accent));
+                }
             }
         });
 
@@ -510,7 +515,7 @@ impl App {
         label_caps(ui, &format!("Makro · {name}"));
         ui.add_space(4.0);
         if !self.cfg.keys.contains_key(name) {
-            ui.label(RichText::new(name).size(26.0).strong());
+            ui.label(RichText::new(name).font(semibold(28.0)));
             ui.add_space(12.0);
             ui.label(RichText::new("Auf dieser Taste liegt noch kein Makro.").color(MUTED));
             ui.add_space(8.0);
@@ -526,7 +531,7 @@ impl App {
         let mut delete = false;
         if let Some(m) = self.cfg.keys.get_mut(name) {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(name).size(26.0).strong());
+                ui.label(RichText::new(name).font(semibold(28.0)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add(egui::Button::new(RichText::new("Makro löschen").color(MUTED))).clicked() {
                         delete = true;
@@ -576,9 +581,9 @@ impl App {
     fn appearance_view(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, accent: Color32) {
         label_caps(ui, "Einstellungen");
         ui.add_space(4.0);
-        ui.label(RichText::new("Darstellung").size(26.0).strong());
+        ui.label(RichText::new("Darstellung").font(semibold(28.0)));
         ui.add_space(22.0);
-        ui.label(RichText::new("Akzentfarbe").size(15.0).strong());
+        ui.label(RichText::new("Akzentfarbe").font(semibold(16.0)));
         ui.label(RichText::new("Gilt für die gewählte Taste, aktive Reiter, Buttons und Aktions-Links.").color(MUTED));
         ui.add_space(12.0);
         ui.horizontal(|ui| {
@@ -614,6 +619,29 @@ impl App {
         ui.add_space(22.0);
         hairline(ui, LINE);
         ui.add_space(16.0);
+        ui.label(RichText::new("Größe").font(semibold(16.0)));
+        ui.label(RichText::new("Skaliert die gesamte Oberfläche.").color(MUTED));
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            for (name, s) in SCALES {
+                let sel = (self.ui_cfg.scale - s).abs() < 0.01;
+                let text = RichText::new(name).monospace().color(if sel { on_accent(accent) } else { TEXT });
+                let mut b = egui::Button::new(text);
+                if sel {
+                    b = b.fill(accent).stroke(Stroke::NONE);
+                }
+                if ui.add(b).clicked() && !sel {
+                    self.ui_cfg.scale = s;
+                    theme::apply(ctx, self.ui_cfg.color(), s);
+                    if let Err(e) = self.ui_cfg.save() {
+                        self.status = format!("Größe nicht gespeichert: {e}");
+                    }
+                }
+            }
+        });
+        ui.add_space(22.0);
+        hairline(ui, LINE);
+        ui.add_space(16.0);
         label_caps(ui, "Vorschau");
         ui.add_space(10.0);
         egui::Frame::new().fill(SURFACE).stroke(Stroke::new(1.0, LINE)).corner_radius(4.0).inner_margin(18.0).show(ui, |ui| {
@@ -623,7 +651,7 @@ impl App {
                 ui.painter().rect_filled(kb, 3.0, accent);
                 ui.painter().text(kb.center(), Align2::CENTER_CENTER, "G2", FontId::monospace(12.0), on_accent(accent));
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("Autoklicker").strong());
+                    ui.label(RichText::new("Autoklicker").font(semibold(15.0)));
                     ui.label(RichText::new("gehalten · 3 Schritte").monospace().size(12.0).color(accent));
                 });
             });
@@ -640,7 +668,7 @@ impl App {
         label_caps(ui, "Einstellungen");
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Gerät").size(26.0).strong());
+            ui.label(RichText::new("Gerät").font(semibold(28.0)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add_enabled(self.dev_rx.is_none(), egui::Button::new(RichText::new("Aktualisieren").monospace().size(12.0))).clicked() {
                     self.refresh_device();
