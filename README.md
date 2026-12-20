@@ -25,12 +25,12 @@ Schritte: `key` (Kombi, z. B. `ctrl+shift+t`), `click` (left/right/middle/side/e
 `G915_DEBUG=1` gibt rohe G-Tasten-Reports aus.
 Änderungen an der Datei (z. B. per GUI gespeichert) übernimmt der Daemon automatisch; bei Fehlern bleiben die alten Makros aktiv.
 
-Installation:
+Installation (Daemon, GUI, Dienst, Menüeintrag und Icon für den aktuellen Benutzer):
 ```
-cargo install --path crates/g915d --root ~/.local
-mkdir -p ~/.config/systemd/user && cp contrib/g915d.service ~/.config/systemd/user/
-systemctl --user enable --now g915d
+./contrib/install.sh
+systemctl --user restart g915d
 ```
+Danach erscheint „G915 micro hub“ im Anwendungsmenü.
 Voraussetzung: Benutzer in Gruppe `input` (für /dev/hidraw* und /dev/uinput).
 
 ## GUI `g915-hub`
