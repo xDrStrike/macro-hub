@@ -1,3 +1,4 @@
+mod daemon;
 mod device;
 mod theme;
 
@@ -34,6 +35,8 @@ enum View {
     Macros,
     Appearance,
     Device,
+    Daemon,
+    About,
 }
 
 struct App {
@@ -48,6 +51,8 @@ struct App {
     hex_input: String,
     dev_rx: Option<Receiver<Result<device::DeviceInfo, String>>>,
     dev: Option<Result<device::DeviceInfo, String>>,
+    daemon_rx: Option<Receiver<daemon::Status>>,
+    daemon: Option<daemon::Status>,
 }
 
 impl App {
@@ -61,6 +66,8 @@ impl App {
         let view = match std::env::var("G915_VIEW").as_deref() {
             Ok("appearance") => View::Appearance,
             Ok("device") => View::Device,
+            Ok("daemon") => View::Daemon,
+            Ok("about") => View::About,
             _ => View::Macros,
         };
         let selected = std::env::var("G915_KEY").ok().and_then(|k| k.parse::<usize>().ok()).map(|k| k.saturating_sub(1).min(4)).unwrap_or(0);
@@ -75,9 +82,14 @@ impl App {
             recording: None,
             dev_rx: None,
             dev: None,
+            daemon_rx: None,
+            daemon: None,
         };
         if view == View::Device {
             app.refresh_device();
+        }
+        if view == View::Daemon {
+            app.daemon_rx = Some(daemon::spawn_query());
         }
         app
     }
@@ -387,6 +399,15 @@ impl eframe::App for App {
             }
         }
 
+        if let Some(rx) = &self.daemon_rx {
+            if let Ok(r) = rx.try_recv() {
+                self.daemon = Some(r);
+                self.daemon_rx = None;
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+        }
+
         egui::Panel::top("top")
             .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(20, 10)))
             .show(ui, |ui| {
@@ -467,7 +488,7 @@ impl eframe::App for App {
                     });
                     ui.add_space(10.0);
                     hairline(ui, LINE_SOFT);
-                    for (v, name) in [(View::Appearance, "Darstellung"), (View::Device, "Gerät")] {
+                    for (v, name) in [(View::Appearance, "Darstellung"), (View::Device, "Gerät"), (View::Daemon, "Daemon"), (View::About, "Über")] {
                         let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
                         let sel = self.view == v;
                         if sel {
@@ -483,6 +504,9 @@ impl eframe::App for App {
                             if v == View::Device && self.dev.is_none() && self.dev_rx.is_none() {
                                 self.refresh_device();
                             }
+                            if v == View::Daemon && self.daemon_rx.is_none() {
+                                self.daemon_rx = Some(daemon::spawn_query());
+                            }
                         }
                     }
                 }
@@ -496,6 +520,12 @@ impl eframe::App for App {
                 }
                 View::Device => {
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.device_view(ui, accent));
+                }
+                View::Daemon => {
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.daemon_view(ui, accent));
+                }
+                View::About => {
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.about_view(ui, accent));
                 }
             }
         });
@@ -725,4 +755,154 @@ impl App {
             }
         }
     }
+
+    fn daemon_view(&mut self, ui: &mut egui::Ui, accent: Color32) {
+        label_caps(ui, "Einstellungen");
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Daemon").font(semibold(28.0)));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add_enabled(self.daemon_rx.is_none(), egui::Button::new(RichText::new("Aktualisieren").monospace().size(12.0))).clicked() {
+                    self.daemon_rx = Some(daemon::spawn_query());
+                }
+            });
+        });
+        ui.add_space(18.0);
+        ui.set_max_width(700.0);
+        let Some(st) = self.daemon.clone() else {
+            ui.label(RichText::new("Frage Status ab …").color(MUTED));
+            return;
+        };
+        let busy = self.daemon_rx.is_some();
+        let running = st.active == "active";
+        let (title, sub) = if running {
+            (
+                "g915d läuft".to_string(),
+                format!(
+                    "{}{}",
+                    st.since.as_deref().map(|s| format!("seit {s}")).unwrap_or_default(),
+                    st.pid.map(|p| format!(" · PID {p}")).unwrap_or_default()
+                ),
+            )
+        } else if let Some(pid) = st.manual_pid {
+            ("g915d läuft (nicht als Dienst)".to_string(), format!("PID {pid} · wurde von Hand gestartet"))
+        } else if st.installed {
+            ("g915d gestoppt".to_string(), "Dienst ist installiert".to_string())
+        } else {
+            ("Dienst nicht installiert".to_string(), "systemd-Benutzerdienst g915d nicht gefunden".to_string())
+        };
+        egui::Frame::new().fill(SURFACE).stroke(Stroke::new(1.0, LINE)).corner_radius(4.0).inner_margin(egui::Margin::symmetric(16, 14)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(&title).font(semibold(16.0)));
+                    ui.label(RichText::new(&sub).monospace().size(12.5).color(MUTED));
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_enabled_ui(st.installed && !busy, |ui| {
+                        if running {
+                            if ui.button(RichText::new("Neu starten").monospace().size(12.0)).clicked() {
+                                self.daemon_rx = Some(daemon::spawn_act("restart"));
+                            }
+                            if ui.button(RichText::new("Stopp").monospace().size(12.0)).clicked() {
+                                self.daemon_rx = Some(daemon::spawn_act("stop"));
+                            }
+                        } else if ui.button(RichText::new("Start").monospace().size(12.0)).clicked() {
+                            self.daemon_rx = Some(daemon::spawn_act("start"));
+                        }
+                    });
+                });
+            });
+        });
+        if let Some(e) = &st.error {
+            ui.add_space(8.0);
+            ui.label(RichText::new(e).color(WARN));
+        }
+        ui.add_space(22.0);
+        if !st.installed {
+            ui.label(RichText::new("Installation").font(semibold(16.0)));
+            ui.label(RichText::new("Einmalig im Projektordner ausführen:").color(MUTED));
+            ui.add_space(8.0);
+            egui::Frame::new().fill(SURFACE).stroke(Stroke::new(1.0, LINE)).corner_radius(4.0).inner_margin(14.0).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(
+                    "cargo install --path crates/g915d --root ~/.local\nmkdir -p ~/.config/systemd/user\ncp contrib/g915d.service ~/.config/systemd/user/\nsystemctl --user enable --now g915d",
+                ).monospace().size(13.0).color(Color32::from_rgb(0xc9, 0xc9, 0xcf)));
+            });
+            return;
+        }
+        ui.label(RichText::new("Verhalten").font(semibold(16.0)));
+        ui.add_space(6.0);
+        hairline(ui, LINE_SOFT);
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.add_space(8.0);
+                ui.label("Beim Anmelden starten");
+                ui.label(RichText::new("Als systemd-Benutzerdienst, ohne Terminal").color(MUTED).size(13.0));
+                ui.add_space(8.0);
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if toggle(ui, st.enabled, accent).clicked() && !busy {
+                    self.daemon_rx = Some(daemon::spawn_act(if st.enabled { "disable" } else { "enable" }));
+                }
+            });
+        });
+        hairline(ui, LINE_SOFT);
+        ui.add_space(6.0);
+        ui.label(RichText::new("Änderungen an der Konfiguration übernimmt der Daemon automatisch. Beim Beenden gibt er die G-Tasten wieder frei.").color(MUTED).size(13.0));
+        ui.add_space(22.0);
+        ui.label(RichText::new("Protokoll").font(semibold(16.0)));
+        ui.add_space(8.0);
+        egui::Frame::new().fill(SURFACE).stroke(Stroke::new(1.0, LINE)).corner_radius(4.0).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if st.log.is_empty() {
+                ui.label(RichText::new("Noch keine Einträge.").color(MUTED));
+            }
+            for line in &st.log {
+                ui.label(RichText::new(line).monospace().size(12.0).color(Color32::from_rgb(0xc9, 0xc9, 0xcf)));
+            }
+        });
+    }
+
+    fn about_view(&mut self, ui: &mut egui::Ui, accent: Color32) {
+        label_caps(ui, "Einstellungen");
+        ui.add_space(4.0);
+        ui.label(RichText::new("Über").font(semibold(28.0)));
+        ui.add_space(18.0);
+        ui.set_max_width(700.0);
+        let cfg = g915d::config::config_path();
+        kv(ui, "Version", |ui| { ui.label(RichText::new(env!("CARGO_PKG_VERSION")).monospace()); });
+        kv(ui, "Konfiguration", |ui| { ui.label(RichText::new(cfg.display().to_string()).monospace()); });
+        kv(ui, "Darstellung", |ui| { ui.label(RichText::new(cfg.with_file_name("ui.toml").display().to_string()).monospace()); });
+        kv(ui, "Quellcode", |ui| {
+            ui.add(egui::Hyperlink::from_label_and_url(
+                RichText::new("github.com/xDrStrike/G915-micro-hub").monospace().color(accent),
+                "https://github.com/xDrStrike/G915-micro-hub",
+            ));
+        });
+        hairline(ui, LINE_SOFT);
+        ui.add_space(14.0);
+        ui.label(RichText::new("Inoffizielles Werkzeug für die G-Tasten der Logitech G915. Nicht mit Logitech verbunden.").color(MUTED));
+        ui.add_space(14.0);
+        if ui.button(RichText::new("Konfigurationsordner öffnen").monospace().size(12.0)).clicked() {
+            if let Some(dir) = cfg.parent() {
+                let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+            }
+        }
+    }
+}
+
+/// Eckiger Ein/Aus-Schalter.
+fn toggle(ui: &mut egui::Ui, on: bool, accent: Color32) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(40.0, 22.0), Sense::click());
+    let p = ui.painter();
+    if on {
+        p.rect_filled(rect, 3.0, accent);
+        p.rect_stroke(rect, 3.0, Stroke::new(1.0, accent), egui::StrokeKind::Inside);
+    } else {
+        p.rect_stroke(rect, 3.0, Stroke::new(1.0, FIELD_LINE), egui::StrokeKind::Inside);
+    }
+    let x = if on { rect.right() - 11.0 - 3.0 } else { rect.left() + 3.0 + 8.0 };
+    let knob = egui::Rect::from_center_size(egui::pos2(x - 0.0, rect.center().y), Vec2::splat(16.0));
+    p.rect_filled(knob, 2.0, if on { on_accent(accent) } else { MUTED });
+    resp
 }
