@@ -1023,8 +1023,8 @@ impl App {
         kv(ui, "Darstellung", |ui| { ui.label(RichText::new(cfg.with_file_name("ui.toml").display().to_string()).monospace()); });
         kv(ui, "Quellcode", |ui| {
             ui.add(egui::Hyperlink::from_label_and_url(
-                RichText::new("github.com/xDrStrike/G915-micro-hub").monospace().color(accent),
-                "https://github.com/xDrStrike/G915-micro-hub",
+                RichText::new("github.com/xDrStrike/G915-macro-hub").monospace().color(accent),
+                "https://github.com/xDrStrike/G915-macro-hub",
             ));
         });
         hairline(ui, LINE_SOFT);
