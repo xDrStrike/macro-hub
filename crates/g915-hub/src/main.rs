@@ -1,13 +1,18 @@
-use eframe::egui;
+mod device;
+mod theme;
+
+use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use g915d::config::{self, Config, Macro, Mode, Step};
-use g915d::keys::{parse_button, parse_combo};
+use g915d::keys::parse_combo;
+use std::sync::mpsc::Receiver;
+use theme::*;
 
 const GKEYS: [&str; 5] = ["G1", "G2", "G3", "G4", "G5"];
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([860.0, 600.0])
+            .with_inner_size([1120.0, 720.0])
             .with_app_id("g915-hub")
             .with_title("G915 micro hub"),
         ..Default::default()
@@ -15,17 +20,33 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "G915 micro hub",
         options,
-        Box::new(|_cc| Ok(Box::new(App::new()))),
+        Box::new(|cc| {
+            let app = App::new();
+            theme::apply(&cc.egui_ctx, app.ui_cfg.color());
+            Ok(Box::new(app))
+        }),
     )
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum View {
+    Macros,
+    Appearance,
+    Device,
 }
 
 struct App {
     cfg: Config,
+    ui_cfg: UiConfig,
+    view: View,
     selected: usize,
     status: String,
     dirty: bool,
     /// Id der Zeile, deren Tastenkombination gerade aufgenommen wird
     recording: Option<egui::Id>,
+    hex_input: String,
+    dev_rx: Option<Receiver<Result<device::DeviceInfo, String>>>,
+    dev: Option<Result<device::DeviceInfo, String>>,
 }
 
 impl App {
@@ -34,8 +55,113 @@ impl App {
             Ok(c) => (c, format!("Geladen: {}", config::config_path().display())),
             Err(e) => (Config::default(), format!("Fehler beim Laden: {e}")),
         };
-        Self { cfg, selected: 0, status, dirty: false, recording: None }
+        let ui_cfg = UiConfig::load();
+        // Nur zum Testen: Startansicht und Taste per Umgebungsvariable wählen.
+        let view = match std::env::var("G915_VIEW").as_deref() {
+            Ok("appearance") => View::Appearance,
+            Ok("device") => View::Device,
+            _ => View::Macros,
+        };
+        let selected = std::env::var("G915_KEY").ok().and_then(|k| k.parse::<usize>().ok()).map(|k| k.saturating_sub(1).min(4)).unwrap_or(0);
+        let mut app = Self {
+            cfg,
+            hex_input: ui_cfg.accent.clone(),
+            ui_cfg,
+            view,
+            selected,
+            status,
+            dirty: false,
+            recording: None,
+            dev_rx: None,
+            dev: None,
+        };
+        if view == View::Device {
+            app.refresh_device();
+        }
+        app
     }
+
+    fn accent(&self) -> Color32 {
+        self.ui_cfg.color()
+    }
+
+    fn set_accent(&mut self, ctx: &egui::Context, hex: &str) {
+        if parse_hex(hex).is_some() {
+            self.ui_cfg.accent = hex.to_lowercase();
+            self.hex_input = self.ui_cfg.accent.clone();
+            theme::apply(ctx, self.ui_cfg.color());
+            if let Err(e) = self.ui_cfg.save() {
+                self.status = format!("Farbe nicht gespeichert: {e}");
+            }
+        }
+    }
+
+    fn refresh_device(&mut self) {
+        self.dev = None;
+        self.dev_rx = Some(device::spawn());
+    }
+}
+
+fn label_caps(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text.to_uppercase()).monospace().size(11.0).color(MUTED));
+}
+
+fn hairline(ui: &mut egui::Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, color);
+}
+
+fn primary_button(ui: &mut egui::Ui, text: &str, accent: Color32) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(text).strong().color(on_accent(accent)))
+            .fill(accent)
+            .stroke(Stroke::NONE)
+            .min_size(Vec2::new(0.0, 28.0)),
+    )
+}
+
+/// Zeile in der G-Tasten-Liste.
+fn key_row(ui: &mut egui::Ui, key: &str, title: &str, sub: &str, selected: bool, accent: Color32) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::click());
+    let p = ui.painter();
+    if selected {
+        p.rect_filled(rect, 0.0, RAISED);
+    } else if resp.hovered() {
+        p.rect_filled(rect, 0.0, SURFACE);
+    }
+    p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, LINE_SOFT));
+    let kb = egui::Rect::from_center_size(rect.left_center() + Vec2::new(20.0 + 15.0, 0.0), Vec2::splat(30.0));
+    let empty = sub.is_empty();
+    if selected {
+        p.rect_filled(kb, 3.0, accent);
+    } else {
+        p.rect_stroke(kb, 3.0, Stroke::new(1.0, FIELD_LINE), egui::StrokeKind::Inside);
+    }
+    let kc = if selected { on_accent(accent) } else if empty { MUTED } else { TEXT };
+    p.text(kb.center(), Align2::CENTER_CENTER, key, FontId::monospace(12.0), kc);
+    let x = kb.right() + 12.0;
+    if empty {
+        p.text(egui::pos2(x, rect.center().y), Align2::LEFT_CENTER, "unbelegt", FontId::proportional(14.0), MUTED);
+    } else {
+        p.text(egui::pos2(x, rect.center().y - 9.0), Align2::LEFT_CENTER, title, FontId::proportional(14.0), TEXT);
+        let subc = if selected { accent } else { MUTED };
+        p.text(egui::pos2(x, rect.center().y + 9.0), Align2::LEFT_CENTER, sub, FontId::monospace(12.0), subc);
+    }
+    resp.clicked()
+}
+
+fn macro_summary(m: &Macro) -> (String, String) {
+    let mode = match m.mode {
+        Mode::Once => "einmal",
+        Mode::WhileHeld => "gehalten",
+        Mode::Toggle => "umschalter",
+    };
+    if m.steps.len() == 1 {
+        if let Some(k) = m.steps[0].key.clone().filter(|k| !k.is_empty()) {
+            return (k, mode.to_string());
+        }
+    }
+    (format!("{} Schritte", m.steps.len()), mode.to_string())
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -90,20 +216,28 @@ fn captured_combo(ctx: &egui::Context) -> Option<String> {
     })
 }
 
+fn small_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    ui.add(egui::Button::new(RichText::new(text).monospace().color(MUTED)).min_size(Vec2::splat(26.0)))
+}
+
 fn steps_editor(
     ui: &mut egui::Ui,
     steps: &mut Vec<Step>,
     recording: &mut Option<egui::Id>,
     captured: &mut Option<String>,
     changed: &mut bool,
+    accent: Color32,
 ) {
     let mut remove: Option<usize> = None;
     let mut swap: Option<(usize, usize)> = None;
     let len = steps.len();
     for (i, step) in steps.iter_mut().enumerate() {
+        hairline(ui, LINE_SOFT);
         ui.push_id(i, |ui| {
             let row_id = ui.scope_id();
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("{:02}", i + 1)).monospace().color(MUTED));
                 let mut kind = kind_of(step);
                 let before = kind;
                 egui::ComboBox::from_id_salt("kind")
@@ -136,13 +270,21 @@ fn steps_editor(
                         }
                         let rec = *recording == Some(row_id);
                         *changed |= ui
-                            .add(egui::TextEdit::singleline(key).desired_width(180.0).hint_text("z. B. ctrl+shift+t"))
+                            .add(
+                                egui::TextEdit::singleline(key)
+                                    .font(FontId::monospace(13.0))
+                                    .desired_width(180.0)
+                                    .hint_text("z. B. ctrl+shift+t"),
+                            )
                             .changed();
-                        if ui.selectable_label(rec, if rec { "● drücke Taste…" } else { "Aufnehmen" }).clicked() {
+                        let label = if rec { "● DRÜCKE TASTE…" } else { "AUFNEHMEN" };
+                        let btn = egui::Button::new(RichText::new(label).monospace().size(12.0).color(accent))
+                            .stroke(Stroke::new(1.0, accent_line(accent)));
+                        if ui.add(btn).clicked() {
                             *recording = if rec { None } else { Some(row_id) };
                         }
                         if let Err(e) = parse_combo(key) {
-                            ui.colored_label(egui::Color32::LIGHT_RED, e);
+                            ui.colored_label(Color32::LIGHT_RED, e);
                         }
                     }
                     Kind::Click => {
@@ -152,9 +294,8 @@ fn steps_editor(
                                 *changed |= ui.selectable_value(b, name.to_string(), name).changed();
                             }
                         });
-                        let _ = parse_button(b);
                         let mut n = step.count.unwrap_or(1);
-                        ui.label("Anzahl");
+                        ui.label(RichText::new("×").monospace().color(MUTED));
                         if ui.add(egui::DragValue::new(&mut n).range(1..=1000)).changed() {
                             step.count = Some(n);
                             *changed = true;
@@ -166,30 +307,37 @@ fn steps_editor(
                     }
                     Kind::Repeat => {
                         let n = step.repeat.get_or_insert(2);
-                        ui.label("×");
+                        ui.label(RichText::new("×").monospace().color(MUTED));
                         *changed |= ui.add(egui::DragValue::new(n).range(1..=100_000)).changed();
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("✕").clicked() {
+                    if small_button(ui, "×").clicked() {
                         remove = Some(i);
                     }
-                    if ui.add_enabled(i + 1 < len, egui::Button::new("▼")).clicked() {
+                    if ui.add_enabled(i + 1 < len, egui::Button::new(RichText::new("↓").monospace().color(MUTED)).min_size(Vec2::splat(26.0))).clicked() {
                         swap = Some((i, i + 1));
                     }
-                    if ui.add_enabled(i > 0, egui::Button::new("▲")).clicked() {
+                    if ui.add_enabled(i > 0, egui::Button::new(RichText::new("↑").monospace().color(MUTED)).min_size(Vec2::splat(26.0))).clicked() {
                         swap = Some((i, i - 1));
                     }
                 });
             });
             if kind_of(step) == Kind::Repeat {
-                ui.indent("inner", |ui| {
-                    let inner = step.steps.get_or_insert_with(Vec::new);
-                    steps_editor(ui, inner, recording, captured, changed);
-                });
+                ui.add_space(4.0);
+                egui::Frame::new()
+                    .stroke(Stroke::new(1.0, FIELD_LINE))
+                    .fill(SURFACE)
+                    .corner_radius(4.0)
+                    .inner_margin(egui::Margin::symmetric(12, 6))
+                    .outer_margin(egui::Margin { left: 28, ..Default::default() })
+                    .show(ui, |ui| {
+                        let inner = step.steps.get_or_insert_with(Vec::new);
+                        steps_editor(ui, inner, recording, captured, changed, accent);
+                    });
             }
+            ui.add_space(6.0);
         });
-        ui.add_space(2.0);
     }
     if let Some(i) = remove {
         steps.remove(i);
@@ -199,102 +347,151 @@ fn steps_editor(
         steps.swap(a, b);
         *changed = true;
     }
+    hairline(ui, LINE_SOFT);
+    ui.add_space(10.0);
     ui.horizontal(|ui| {
-        if ui.button("＋ Schritt").clicked() {
+        if ui.add(egui::Button::new(RichText::new("+ SCHRITT").monospace().size(12.0).color(accent)).stroke(Stroke::NONE).fill(Color32::TRANSPARENT)).clicked() {
             steps.push(Step { key: Some(String::new()), ..Default::default() });
             *changed = true;
         }
     });
 }
 
+fn kv(ui: &mut egui::Ui, key: &str, add: impl FnOnce(&mut egui::Ui)) {
+    hairline(ui, LINE_SOFT);
+    ui.horizontal(|ui| {
+        ui.add_space(0.0);
+        ui.allocate_ui_with_layout(Vec2::new(150.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_size(Vec2::new(150.0, 24.0));
+            ui.label(RichText::new(key).color(MUTED));
+        });
+        add(ui);
+    });
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        let accent = self.accent();
         let mut captured = if self.recording.is_some() { captured_combo(&ctx) } else { None };
         let mut changed = false;
 
-        egui::Panel::top("top").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("G915 micro hub");
-                ui.separator();
-                if ui.add_enabled(self.dirty, egui::Button::new("💾 Speichern")).clicked() {
-                    match config::save(&self.cfg) {
-                        Ok(()) => {
-                            self.dirty = false;
-                            self.status = "Gespeichert – ein laufender Daemon übernimmt die Änderung automatisch.".into();
-                        }
-                        Err(e) => self.status = format!("Nicht gespeichert: {e}"),
-                    }
-                }
-                if ui.button("↻ Neu laden").clicked() {
-                    *self = App::new();
-                }
-                if self.dirty {
-                    ui.colored_label(egui::Color32::YELLOW, "● ungespeicherte Änderungen");
-                }
-            });
-        });
-        egui::Panel::bottom("bottom").show(ui, |ui| {
-            ui.label(&self.status);
-        });
-        egui::Panel::left("keys").resizable(false).show(ui, |ui| {
-            ui.add_space(6.0);
-            for (i, name) in GKEYS.iter().enumerate() {
-                let has = self.cfg.keys.contains_key(*name);
-                let label = if has { format!("{name}  ●") } else { name.to_string() };
-                if ui.selectable_label(self.selected == i, label).clicked() {
-                    self.selected = i;
-                    self.recording = None;
-                }
+        // Ergebnis der Geräteabfrage einsammeln
+        if let Some(rx) = &self.dev_rx {
+            if let Ok(r) = rx.try_recv() {
+                self.dev = Some(r);
+                self.dev_rx = None;
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
-        });
-        egui::CentralPanel::default().show(ui, |ui| {
-            let name = GKEYS[self.selected];
-            ui.heading(name);
-            ui.separator();
-            if !self.cfg.keys.contains_key(name) {
-                ui.label("Auf dieser Taste liegt noch kein Makro.");
-                if ui.button("Makro anlegen").clicked() {
-                    self.cfg.keys.insert(
-                        name.to_string(),
-                        Macro { mode: Mode::Once, steps: vec![Step { key: Some(String::new()), ..Default::default() }] },
-                    );
-                    changed = true;
-                }
-                return;
-            }
-            let mut delete = false;
-            if let Some(m) = self.cfg.keys.get_mut(name) {
+        }
+
+        egui::Panel::top("top")
+            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(20, 10)))
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label("Modus:");
-                    let before = m.mode;
-                    egui::ComboBox::from_id_salt("mode")
-                        .selected_text(match m.mode {
-                            Mode::Once => "einmal pro Druck",
-                            Mode::WhileHeld => "wiederholen, solange gehalten",
-                            Mode::Toggle => "Umschalter (an/aus)",
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut m.mode, Mode::Once, "einmal pro Druck");
-                            ui.selectable_value(&mut m.mode, Mode::WhileHeld, "wiederholen, solange gehalten");
-                            ui.selectable_value(&mut m.mode, Mode::Toggle, "Umschalter (an/aus)");
-                        });
-                    changed |= m.mode != before;
+                    ui.label(RichText::new("G915 MICRO HUB").monospace().strong().size(13.0));
+                    if self.view != View::Macros {
+                        ui.add_space(14.0);
+                        label_caps(ui, "Einstellungen");
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Makro löschen").clicked() {
-                            delete = true;
+                        if self.view == View::Macros {
+                            if primary_button(ui, "Speichern", accent).clicked() && self.dirty {
+                                match config::save(&self.cfg) {
+                                    Ok(()) => {
+                                        self.dirty = false;
+                                        self.status = "Gespeichert – ein laufender Daemon übernimmt die Änderung automatisch.".into();
+                                    }
+                                    Err(e) => self.status = format!("Nicht gespeichert: {e}"),
+                                }
+                            }
+                            if ui.add(egui::Button::new(RichText::new("Neu laden").color(MUTED)).stroke(Stroke::NONE).fill(Color32::TRANSPARENT)).clicked() {
+                                let (view, ui_cfg) = (self.view, self.ui_cfg.clone());
+                                *self = App::new();
+                                self.view = view;
+                                self.ui_cfg = ui_cfg;
+                            }
+                            if self.dirty {
+                                label_caps(ui, "Ungespeichert");
+                            }
+                            if ui.add(egui::Button::new(RichText::new("Einstellungen").color(MUTED))).clicked() {
+                                self.view = View::Appearance;
+                                self.recording = None;
+                            }
+                        } else if ui.add(egui::Button::new(RichText::new("← Zurück zu den Makros").color(MUTED)).stroke(Stroke::NONE).fill(Color32::TRANSPARENT)).clicked() {
+                            self.view = View::Macros;
                         }
                     });
                 });
-                ui.add_space(8.0);
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    steps_editor(ui, &mut m.steps, &mut self.recording, &mut captured, &mut changed);
-                });
-            }
-            if delete {
-                self.cfg.keys.remove(name);
-                self.recording = None;
-                changed = true;
+            });
+        egui::Panel::bottom("bottom")
+            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(20, 6)))
+            .show(ui, |ui| {
+                ui.label(RichText::new(self.status.to_uppercase()).monospace().size(11.0).color(MUTED));
+            });
+
+        egui::Panel::left("side")
+            .frame(egui::Frame::new().fill(BG))
+            .resizable(false)
+            .exact_size(270.0)
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                if self.view == View::Macros {
+                    ui.add_space(18.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(20.0);
+                        label_caps(ui, "G-Tasten");
+                    });
+                    ui.add_space(10.0);
+                    hairline(ui, LINE_SOFT);
+                    for (i, name) in GKEYS.iter().enumerate() {
+                        let (title, sub) = match self.cfg.keys.get(*name) {
+                            Some(m) => {
+                                let (t, s) = macro_summary(m);
+                                (t, s)
+                            }
+                            None => (String::new(), String::new()),
+                        };
+                        if key_row(ui, name, &title, &sub, self.selected == i, accent) {
+                            self.selected = i;
+                            self.recording = None;
+                        }
+                    }
+                } else {
+                    ui.add_space(18.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(20.0);
+                        label_caps(ui, "Einstellungen");
+                    });
+                    ui.add_space(10.0);
+                    hairline(ui, LINE_SOFT);
+                    for (v, name) in [(View::Appearance, "Darstellung"), (View::Device, "Gerät")] {
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
+                        let sel = self.view == v;
+                        if sel {
+                            ui.painter().rect_filled(rect, 0.0, RAISED);
+                        } else if resp.hovered() {
+                            ui.painter().rect_filled(rect, 0.0, SURFACE);
+                        }
+                        ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, LINE_SOFT));
+                        let font = if sel { FontId::proportional(14.0) } else { FontId::proportional(14.0) };
+                        ui.painter().text(rect.left_center() + Vec2::new(20.0, 0.0), Align2::LEFT_CENTER, name, font, if sel { TEXT } else { MUTED });
+                        if resp.clicked() {
+                            self.view = v;
+                            if v == View::Device && self.dev.is_none() && self.dev_rx.is_none() {
+                                self.refresh_device();
+                            }
+                        }
+                    }
+                }
+            });
+
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(36, 26))).show(ui, |ui| {
+            match self.view {
+                View::Macros => self.macros_view(ui, accent, &mut captured, &mut changed),
+                View::Appearance => self.appearance_view(ui, &ctx, accent),
+                View::Device => self.device_view(ui, accent),
             }
         });
 
@@ -303,6 +500,201 @@ impl eframe::App for App {
         }
         if changed {
             self.dirty = true;
+        }
+    }
+}
+
+impl App {
+    fn macros_view(&mut self, ui: &mut egui::Ui, accent: Color32, captured: &mut Option<String>, changed: &mut bool) {
+        let name = GKEYS[self.selected];
+        label_caps(ui, &format!("Makro · {name}"));
+        ui.add_space(4.0);
+        if !self.cfg.keys.contains_key(name) {
+            ui.label(RichText::new(name).size(26.0).strong());
+            ui.add_space(12.0);
+            ui.label(RichText::new("Auf dieser Taste liegt noch kein Makro.").color(MUTED));
+            ui.add_space(8.0);
+            if primary_button(ui, "Makro anlegen", accent).clicked() {
+                self.cfg.keys.insert(
+                    name.to_string(),
+                    Macro { mode: Mode::Once, steps: vec![Step { key: Some(String::new()), ..Default::default() }] },
+                );
+                *changed = true;
+            }
+            return;
+        }
+        let mut delete = false;
+        if let Some(m) = self.cfg.keys.get_mut(name) {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(name).size(26.0).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add(egui::Button::new(RichText::new("Makro löschen").color(MUTED))).clicked() {
+                        delete = true;
+                    }
+                });
+            });
+            ui.add_space(14.0);
+            // Modus als Reiter mit Unterstrich
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 28.0;
+                for (mode, label) in [(Mode::Once, "EINMAL"), (Mode::WhileHeld, "GEHALTEN"), (Mode::Toggle, "UMSCHALTER")] {
+                    let sel = m.mode == mode;
+                    let text = RichText::new(label).monospace().size(13.0).color(if sel { TEXT } else { MUTED });
+                    let text = if sel { text.strong() } else { text };
+                    let r = ui.add(egui::Label::new(text).sense(Sense::click()));
+                    if sel {
+                        let y = r.rect.bottom() + 6.0;
+                        ui.painter().line_segment([egui::pos2(r.rect.left(), y), egui::pos2(r.rect.right(), y)], Stroke::new(2.0, accent));
+                    }
+                    if r.clicked() && !sel {
+                        m.mode = mode;
+                        *changed = true;
+                    }
+                }
+                ui.add_space(8.0);
+                let hint = match m.mode {
+                    Mode::Once => "Ein Durchlauf pro Tastendruck",
+                    Mode::WhileHeld => "Schleife, solange die Taste gedrückt ist",
+                    Mode::Toggle => "Erster Druck startet, zweiter stoppt",
+                };
+                ui.label(RichText::new(hint).color(MUTED));
+            });
+            ui.add_space(10.0);
+            hairline(ui, LINE);
+            ui.add_space(14.0);
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                steps_editor(ui, &mut m.steps, &mut self.recording, captured, changed, accent);
+            });
+        }
+        if delete {
+            self.cfg.keys.remove(name);
+            self.recording = None;
+            *changed = true;
+        }
+    }
+
+    fn appearance_view(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, accent: Color32) {
+        label_caps(ui, "Einstellungen");
+        ui.add_space(4.0);
+        ui.label(RichText::new("Darstellung").size(26.0).strong());
+        ui.add_space(22.0);
+        ui.label(RichText::new("Akzentfarbe").size(15.0).strong());
+        ui.label(RichText::new("Gilt für die gewählte Taste, aktive Reiter, Buttons und Aktions-Links.").color(MUTED));
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            for (name, hex) in PRESETS {
+                let c = parse_hex(hex).unwrap();
+                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+                ui.painter().rect_filled(rect, 3.0, c);
+                ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, FIELD_LINE), egui::StrokeKind::Inside);
+                if self.ui_cfg.accent.eq_ignore_ascii_case(hex) {
+                    ui.painter().rect_stroke(rect.expand(3.0), 3.0, Stroke::new(2.0, TEXT), egui::StrokeKind::Outside);
+                }
+                if resp.on_hover_text(name).clicked() {
+                    self.set_accent(ctx, hex);
+                }
+            }
+        });
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            label_caps(ui, "Eigener Wert");
+            let r = ui.add(egui::TextEdit::singleline(&mut self.hex_input).font(FontId::monospace(14.0)).desired_width(90.0).char_limit(7));
+            if r.changed() {
+                let v = self.hex_input.clone();
+                if parse_hex(&v).is_some() {
+                    self.set_accent(ctx, &v);
+                    self.hex_input = v;
+                }
+            }
+            if ui.button(RichText::new("Zurücksetzen auf Cyan").monospace().size(12.0)).clicked() {
+                self.set_accent(ctx, DEFAULT_ACCENT);
+            }
+        });
+        ui.add_space(22.0);
+        hairline(ui, LINE);
+        ui.add_space(16.0);
+        label_caps(ui, "Vorschau");
+        ui.add_space(10.0);
+        egui::Frame::new().fill(SURFACE).stroke(Stroke::new(1.0, LINE)).corner_radius(4.0).inner_margin(18.0).show(ui, |ui| {
+            ui.set_max_width(620.0);
+            ui.horizontal(|ui| {
+                let (kb, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
+                ui.painter().rect_filled(kb, 3.0, accent);
+                ui.painter().text(kb.center(), Align2::CENTER_CENTER, "G2", FontId::monospace(12.0), on_accent(accent));
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("Autoklicker").strong());
+                    ui.label(RichText::new("gehalten · 3 Schritte").monospace().size(12.0).color(accent));
+                });
+            });
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                primary_button(ui, "Speichern", accent);
+                ui.add(egui::Button::new(RichText::new("AUFNEHMEN").monospace().size(12.0).color(accent)).stroke(Stroke::new(1.0, accent_line(accent))));
+                ui.label(RichText::new("+ SCHRITT").monospace().size(12.0).color(accent));
+            });
+        });
+    }
+
+    fn device_view(&mut self, ui: &mut egui::Ui, accent: Color32) {
+        label_caps(ui, "Einstellungen");
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Gerät").size(26.0).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add_enabled(self.dev_rx.is_none(), egui::Button::new(RichText::new("Aktualisieren").monospace().size(12.0))).clicked() {
+                    self.refresh_device();
+                }
+            });
+        });
+        ui.add_space(18.0);
+        if self.dev_rx.is_some() {
+            ui.label(RichText::new("Suche G915 …").color(MUTED));
+            return;
+        }
+        match &self.dev {
+            None => {
+                ui.label(RichText::new("Noch nicht abgefragt.").color(MUTED));
+            }
+            Some(Err(e)) => {
+                ui.label(RichText::new("Tastatur nicht gefunden").color(WARN).strong());
+                ui.label(RichText::new(e).color(MUTED));
+                ui.add_space(6.0);
+                ui.label(RichText::new("Läuft sie im Funkbetrieb mit leerem Akku, hilft Laden am Kabel.").color(MUTED));
+            }
+            Some(Ok(d)) => {
+                let d = d.clone();
+                ui.set_max_width(660.0);
+                kv(ui, "Name", |ui| { ui.label(&d.name); });
+                kv(ui, "Verbindung", |ui| {
+                    ui.label(if d.wired { "USB-Kabel" } else { "Funk (Empfänger)" });
+                });
+                if let Some((mv, flags)) = d.battery {
+                    kv(ui, "Akku", |ui| {
+                        let frac = ((mv as f32 - 3300.0) / 900.0).clamp(0.0, 1.0);
+                        let (rect, _) = ui.allocate_exact_size(Vec2::new(120.0, 8.0), Sense::hover());
+                        ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.0, FIELD_LINE), egui::StrokeKind::Inside);
+                        let fill = egui::Rect::from_min_size(rect.min, Vec2::new(rect.width() * frac, rect.height()));
+                        ui.painter().rect_filled(fill, 2.0, if mv < 3600 { WARN } else { accent });
+                        let charging = if flags & 0x80 != 0 { " · lädt" } else { "" };
+                        ui.label(RichText::new(format!("{:.2} V{charging}", mv as f32 / 1000.0).replace('.', ",")).monospace());
+                    });
+                }
+                kv(ui, "Protokoll", |ui| { ui.label(RichText::new(&d.protocol).monospace()); });
+                if let Some(n) = d.gkeys {
+                    kv(ui, "G-Tasten", |ui| { ui.label(format!("{n} erkannt")); });
+                }
+                kv(ui, "Schnittstelle", |ui| {
+                    ui.label(RichText::new(format!("{} · Index 0x{:02x}", d.path, d.index)).monospace());
+                });
+                hairline(ui, LINE_SOFT);
+                if let Some((mv, _)) = d.battery {
+                    if mv < 3600 {
+                        ui.add_space(14.0);
+                        ui.label(RichText::new("Akku fast leer. Bei sehr niedriger Spannung trennt die Tastatur den Funk und arbeitet nur noch am Kabel.").color(WARN));
+                    }
+                }
+            }
         }
     }
 }

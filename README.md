@@ -32,3 +32,8 @@ mkdir -p ~/.config/systemd/user && cp contrib/g915d.service ~/.config/systemd/us
 systemctl --user enable --now g915d
 ```
 Voraussetzung: Benutzer in Gruppe `input` (für /dev/hidraw* und /dev/uinput).
+
+## GUI `g915-hub`
+`cargo run -p g915-hub` – Makros bearbeiten (G1-G5), Tastenkombis aufnehmen, Speichern schreibt `config.toml`.
+Einstellungen: Darstellung (Akzentfarbe, gespeichert in `~/.config/g915-hub/ui.toml`) und Gerät
+(Verbindung, Akkuspannung, Protokoll; nur lesende HID++-Abfragen, nur auf der Geräte-Seite).
