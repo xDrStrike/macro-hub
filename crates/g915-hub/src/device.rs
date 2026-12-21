@@ -13,8 +13,8 @@ pub struct DeviceInfo {
     pub battery: Option<(u16, u8)>,
 }
 
-pub fn read() -> Result<DeviceInfo, String> {
-    let mut dev = hidpp::find_device_by_name("G915").map_err(|e| e.to_string())?;
+pub fn read(needle: &str) -> Result<DeviceInfo, String> {
+    let mut dev = hidpp::find_device_by_name(needle).map_err(|e| e.to_string())?;
     let e = |x: std::io::Error| x.to_string();
     let name = dev.device_name().map_err(e)?;
     let pr = dev.call(0x00, 1, &[]).map_err(e)?;
@@ -42,10 +42,10 @@ pub fn read() -> Result<DeviceInfo, String> {
     })
 }
 
-pub fn spawn() -> Receiver<Result<DeviceInfo, String>> {
+pub fn spawn(needle: String) -> Receiver<Result<DeviceInfo, String>> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
-        let _ = tx.send(read());
+        let _ = tx.send(read(&needle));
     });
     rx
 }

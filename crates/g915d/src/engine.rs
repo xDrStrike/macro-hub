@@ -18,11 +18,15 @@ pub struct Output {
 
 impl Output {
     pub fn new() -> io::Result<Mutex<Self>> {
+        Self::with_names("g915-hub keyboard", "g915-hub mouse")
+    }
+
+    pub fn with_names(kbd_name: &str, mouse_name: &str) -> io::Result<Mutex<Self>> {
         let mut keys = AttributeSet::<KeyCode>::new();
         for code in 1..=248u16 {
             keys.insert(KeyCode(code));
         }
-        let kbd = VirtualDevice::builder()?.name("g915-hub keyboard").with_keys(&keys)?.build()?;
+        let kbd = VirtualDevice::builder()?.name(kbd_name).with_keys(&keys)?.build()?;
 
         let mut buttons = AttributeSet::<KeyCode>::new();
         for b in ["left", "right", "middle", "side", "extra"] {
@@ -33,7 +37,7 @@ impl Output {
         rel.insert(RelativeAxisCode::REL_Y);
         rel.insert(RelativeAxisCode::REL_WHEEL);
         let mouse = VirtualDevice::builder()?
-            .name("g915-hub mouse")
+            .name(mouse_name)
             .with_keys(&buttons)?
             .with_relative_axes(&rel)?
             .build()?;

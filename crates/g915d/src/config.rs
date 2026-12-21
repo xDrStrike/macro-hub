@@ -43,18 +43,73 @@ pub struct Macro {
     pub steps: Vec<Step>,
 }
 
-/// Makro-Bibliothek plus Zuweisung der G-Tasten.
-/// Datei-Format: `[macros."Name"]` mit mode/steps und `[keys]` mit `G1 = "Name"`.
-#[derive(Debug, Serialize, Deserialize, Default)]
+/// Art der Eingabequelle eines Geräts.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Backend {
+    /// Logitech HID++ (G-Tasten von Tastaturen)
+    Hidpp,
+    /// Beliebiges Eingabegerät über evdev (nur lesend, ohne Sperre)
+    Evdev,
+}
+
+/// Ein Gerät, dessen Tasten Makros auslösen können.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceCfg {
+    pub backend: Backend,
+    /// Teil des Gerätenamens (ohne Groß-/Kleinschreibung), z. B. "G915"
+    #[serde(rename = "match")]
+    pub match_name: String,
+    /// Anzeigename in der GUI (Standard: der Kurzname)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Hidpp: Anzahl der G-Tasten (Standard 5)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gkeys: Option<u8>,
+    /// Evdev: Tasten, auf die Makros gelegt werden können, z. B. ["KEY_F13", "BTN_SIDE"]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<String>,
+}
+
+impl DeviceCfg {
+    pub fn default_g915() -> Self {
+        Self { backend: Backend::Hidpp, match_name: "G915".into(), title: None, gkeys: Some(5), buttons: vec![] }
+    }
+
+    /// Tasten, die in der GUI für dieses Gerät angeboten werden.
+    pub fn button_names(&self) -> Vec<String> {
+        match self.backend {
+            Backend::Hidpp => (1..=self.gkeys.unwrap_or(5).clamp(1, 32)).map(|n| format!("G{n}")).collect(),
+            Backend::Evdev => self.buttons.clone(),
+        }
+    }
+}
+
+/// Makro-Bibliothek, Geräte und Tastenzuweisung.
+/// Datei: `[macros."Name"]`, `[devices.<kurzname>]`, `[bindings.<kurzname>]` mit `G1 = "Name"`.
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Config {
     #[serde(default)]
     pub macros: BTreeMap<String, Macro>,
-    /// Taste ("G1".."G5") -> Makroname
     #[serde(default)]
-    pub keys: BTreeMap<String, String>,
+    pub devices: BTreeMap<String, DeviceCfg>,
+    /// Gerät -> (Taste -> Makroname)
+    #[serde(default)]
+    pub bindings: BTreeMap<String, BTreeMap<String, String>>,
 }
 
-/// Altes Format: `[keys.G1]` enthielt das Makro direkt.
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            macros: BTreeMap::new(),
+            devices: BTreeMap::from([("g915".to_string(), DeviceCfg::default_g915())]),
+            bindings: BTreeMap::new(),
+        }
+    }
+}
+
+/// Altes Format: `[keys.G1]` enthielt das Makro direkt, `[keys] G1 = "Name"` verwies darauf.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum KeyEntry {
@@ -66,6 +121,10 @@ enum KeyEntry {
 struct Raw {
     #[serde(default)]
     macros: BTreeMap<String, Macro>,
+    #[serde(default)]
+    devices: BTreeMap<String, DeviceCfg>,
+    #[serde(default)]
+    bindings: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default)]
     keys: BTreeMap<String, KeyEntry>,
 }
@@ -86,7 +145,7 @@ pub fn config_path() -> PathBuf {
     base.join("g915-hub").join("config.toml")
 }
 
-pub const EXAMPLE: &str = r#"# G915 Macro Hub: Makro-Bibliothek und Tastenzuweisung
+pub const EXAMPLE: &str = r#"# G915 Macro Hub: Makro-Bibliothek, Geräte und Tastenzuweisung
 #
 # Schritte (steps):
 #   { key = "ctrl+shift+t" }          Tastenkombination
@@ -95,13 +154,21 @@ pub const EXAMPLE: &str = r#"# G915 Macro Hub: Makro-Bibliothek und Tastenzuweis
 #   { repeat = 3, steps = [ ... ] }   Wiederholung
 #
 # mode: "once" (Standard), "while_held" (solange gehalten), "toggle" (an/aus)
+#
+# Geräte: backend "hidpp" (Logitech G-Tasten) oder "evdev" (beliebige Tastatur/Maus,
+# nur lesend; die Taste wirkt zusätzlich weiter in Programmen).
 
 [macros."Kopieren"]
 steps = [
   { key = "ctrl+c" },
 ]
 
-[keys]
+[devices.g915]
+backend = "hidpp"
+match = "G915"
+gkeys = 5
+
+[bindings.g915]
 G1 = "Kopieren"
 "#;
 
@@ -116,22 +183,25 @@ pub fn load() -> Result<Config, String> {
     parse(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Liest beide Formate; das alte `[keys.G1]`-Format wird in die Bibliothek übernommen.
+/// Liest das aktuelle und das alte Format. Alte `[keys]` landen bei Gerät `g915`.
 pub fn parse(text: &str) -> Result<Config, String> {
     let raw: Raw = toml::from_str(text).map_err(|e| e.to_string())?;
-    let mut cfg = Config { macros: raw.macros, keys: BTreeMap::new() };
+    let mut cfg = Config { macros: raw.macros, devices: raw.devices, bindings: raw.bindings };
     for (key, entry) in raw.keys {
-        match entry {
-            KeyEntry::Name(n) => {
-                cfg.keys.insert(key, n);
-            }
+        let name = match entry {
+            KeyEntry::Name(n) => n,
             KeyEntry::Legacy(m) => {
                 let name = unique_name(&cfg.macros, &format!("Makro {key}"));
                 cfg.macros.insert(name.clone(), m);
-                cfg.keys.insert(key, name);
+                name
             }
-        }
+        };
+        cfg.bindings.entry("g915".into()).or_default().entry(key).or_insert(name);
     }
+    if cfg.devices.is_empty() {
+        cfg.devices.insert("g915".into(), DeviceCfg::default_g915());
+    }
+    cfg.bindings.retain(|_, b| !b.is_empty());
     validate_config(&cfg)?;
     Ok(cfg)
 }
@@ -145,13 +215,31 @@ pub fn validate_config(cfg: &Config) -> Result<(), String> {
             validate(s).map_err(|e| format!("Makro '{name}': {e}"))?;
         }
     }
-    for (key, name) in &cfg.keys {
-        gkey_bit(key).ok_or_else(|| format!("unbekannte Taste '{key}' (erlaubt: G1-G5)"))?;
-        if !cfg.macros.contains_key(name) {
-            return Err(format!("Taste {key} verweist auf unbekanntes Makro '{name}'"));
+    for (alias, d) in &cfg.devices {
+        if alias.trim().is_empty() || d.match_name.trim().is_empty() {
+            return Err(format!("Gerät '{alias}': Kurzname und match dürfen nicht leer sein"));
+        }
+        for b in &d.buttons {
+            validate_button(d.backend, b).map_err(|e| format!("Gerät '{alias}': {e}"))?;
+        }
+    }
+    for (alias, binds) in &cfg.bindings {
+        let dev = cfg.devices.get(alias).ok_or_else(|| format!("Zuweisung für unbekanntes Gerät '{alias}'"))?;
+        for (button, name) in binds {
+            validate_button(dev.backend, button).map_err(|e| format!("Gerät '{alias}': {e}"))?;
+            if !cfg.macros.contains_key(name) {
+                return Err(format!("{alias}/{button} verweist auf unbekanntes Makro '{name}'"));
+            }
         }
     }
     Ok(())
+}
+
+fn validate_button(backend: Backend, name: &str) -> Result<(), String> {
+    match backend {
+        Backend::Hidpp => gkey_bit(name).map(|_| ()).ok_or_else(|| format!("unbekannte Taste '{name}' (erlaubt: G1-G32)")),
+        Backend::Evdev => crate::keys::key_from_name(name).map(|_| ()),
+    }
 }
 
 pub fn save(cfg: &Config) -> Result<(), String> {
@@ -162,10 +250,10 @@ pub fn save(cfg: &Config) -> Result<(), String> {
     fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// "G1" -> Bit-Maske 0x01 usw.
-pub fn gkey_bit(name: &str) -> Option<u8> {
+/// "G1" -> Bit-Maske 1 << 0 usw. (bis G32)
+pub fn gkey_bit(name: &str) -> Option<u32> {
     let n: u32 = name.strip_prefix('G')?.parse().ok()?;
-    (1..=5).contains(&n).then(|| 1u8 << (n - 1))
+    (1..=32).contains(&n).then(|| 1u32 << (n - 1))
 }
 
 fn validate(s: &Step) -> Result<(), String> {
@@ -191,7 +279,7 @@ fn validate(s: &Step) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    const LEGACY: &str = r#"
+    const LEGACY_TABLE: &str = r#"
 [keys.G1]
 mode = "toggle"
 
@@ -203,39 +291,75 @@ delay_ms = 1000
 "#;
 
     #[test]
-    fn legacy_format_is_migrated_into_library() {
-        let cfg = parse(LEGACY).unwrap();
-        assert_eq!(cfg.keys["G1"], "Makro G1");
-        let m = &cfg.macros["Makro G1"];
-        assert_eq!(m.mode, Mode::Toggle);
-        assert_eq!(m.steps.len(), 2);
+    fn legacy_table_format_is_migrated_to_g915_bindings() {
+        let cfg = parse(LEGACY_TABLE).unwrap();
+        assert_eq!(cfg.bindings["g915"]["G1"], "Makro G1");
+        assert_eq!(cfg.macros["Makro G1"].mode, Mode::Toggle);
+        assert_eq!(cfg.macros["Makro G1"].steps.len(), 2);
+        assert_eq!(cfg.devices["g915"].backend, Backend::Hidpp);
     }
 
     #[test]
-    fn new_format_roundtrips_with_unassigned_macros() {
-        let mut cfg = parse(LEGACY).unwrap();
+    fn previous_reference_format_is_migrated() {
+        let cfg = parse("[macros.A]\nsteps = []\n[keys]\nG2 = \"A\"\n").unwrap();
+        assert_eq!(cfg.bindings["g915"]["G2"], "A");
+        assert!(cfg.devices.contains_key("g915"));
+    }
+
+    #[test]
+    fn new_format_roundtrips_with_evdev_device_and_unassigned_macro() {
+        let mut cfg = parse(LEGACY_TABLE).unwrap();
         cfg.macros.insert(
             "Ungenutzt mit Umlaut äöü".into(),
             Macro { mode: Mode::Once, steps: vec![Step { key: Some("a".into()), ..Default::default() }] },
         );
+        cfg.devices.insert(
+            "numpad".into(),
+            DeviceCfg { backend: Backend::Evdev, match_name: "Numpad".into(), title: Some("Zahlenblock".into()), gkeys: None, buttons: vec!["KEY_F13".into(), "BTN_SIDE".into()] },
+        );
+        cfg.bindings.entry("numpad".into()).or_default().insert("KEY_F13".into(), "Makro G1".into());
         let text = toml::to_string_pretty(&cfg).unwrap();
         let back = parse(&text).unwrap();
         assert_eq!(back.macros.len(), 2);
-        assert!(back.macros.contains_key("Ungenutzt mit Umlaut äöü"));
-        assert_eq!(back.keys.len(), 1);
-        assert_eq!(back.keys["G1"], "Makro G1");
+        assert_eq!(back.devices["numpad"].buttons, vec!["KEY_F13", "BTN_SIDE"]);
+        assert_eq!(back.bindings["numpad"]["KEY_F13"], "Makro G1");
+        assert_eq!(back.bindings["g915"]["G1"], "Makro G1");
     }
 
     #[test]
-    fn unknown_reference_is_rejected() {
-        let err = parse("[keys]\nG2 = \"gibt es nicht\"\n").unwrap_err();
+    fn unknown_device_in_bindings_is_rejected() {
+        let err = parse("[macros.A]\nsteps = []\n[bindings.fehlt]\nG1 = \"A\"\n").unwrap_err();
+        assert!(err.contains("unbekanntes Gerät"), "{err}");
+    }
+
+    #[test]
+    fn unknown_macro_reference_is_rejected() {
+        let err = parse("[bindings.g915]\nG2 = \"gibt es nicht\"\n").unwrap_err();
         assert!(err.contains("unbekanntes Makro"), "{err}");
     }
 
     #[test]
-    fn invalid_key_name_is_rejected() {
-        let err = parse("[macros.A]\nsteps = []\n[keys]\nG9 = \"A\"\n").unwrap_err();
-        assert!(err.contains("G9"), "{err}");
+    fn button_names_are_checked_per_backend() {
+        let e1 = parse("[macros.A]\nsteps = []\n[bindings.g915]\nKEY_F13 = \"A\"\n").unwrap_err();
+        assert!(e1.contains("KEY_F13"), "{e1}");
+        let e2 = parse("[macros.A]\nsteps = []\n[devices.x]\nbackend = \"evdev\"\nmatch = \"x\"\n[bindings.x]\nG1 = \"A\"\n").unwrap_err();
+        assert!(e2.contains("G1"), "{e2}");
+    }
+
+    #[test]
+    fn empty_file_gets_default_g915_device() {
+        let cfg = parse("").unwrap();
+        assert_eq!(cfg.devices["g915"].gkeys, Some(5));
+        assert_eq!(cfg.devices["g915"].button_names(), vec!["G1", "G2", "G3", "G4", "G5"]);
+    }
+
+    #[test]
+    fn gkey_bits_cover_up_to_32() {
+        assert_eq!(gkey_bit("G1"), Some(1));
+        assert_eq!(gkey_bit("G5"), Some(16));
+        assert_eq!(gkey_bit("G32"), Some(1 << 31));
+        assert_eq!(gkey_bit("G33"), None);
+        assert_eq!(gkey_bit("G0"), None);
     }
 
     #[test]
@@ -248,6 +372,7 @@ delay_ms = 1000
 
     #[test]
     fn example_config_is_valid() {
-        assert!(parse(EXAMPLE).is_ok());
+        let cfg = parse(EXAMPLE).unwrap();
+        assert_eq!(cfg.bindings["g915"]["G1"], "Kopieren");
     }
 }

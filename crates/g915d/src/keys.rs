@@ -41,3 +41,17 @@ pub fn parse_button(s: &str) -> Result<KeyCode, String> {
     };
     KeyCode::from_str(name).map_err(|_| format!("Maustaste '{s}' nicht gefunden"))
 }
+
+/// Taste oder Maustaste anhand ihres evdev-Namens ("KEY_F13", "BTN_SIDE").
+pub fn key_from_name(name: &str) -> Result<KeyCode, String> {
+    let up = name.trim().to_uppercase();
+    if !(up.starts_with("KEY_") || up.starts_with("BTN_")) {
+        return Err(format!("ungültiger Tastenname '{name}' (erwartet z. B. KEY_F13 oder BTN_SIDE)"));
+    }
+    KeyCode::from_str(&up).map_err(|_| format!("unbekannte Taste '{name}'"))
+}
+
+/// Name zu einem Tastencode, wie ihn die Konfiguration verwendet ("KEY_F13").
+pub fn key_name(code: KeyCode) -> String {
+    format!("{code:?}")
+}

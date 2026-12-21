@@ -8,8 +8,6 @@ use g915d::keys::parse_combo;
 use std::sync::mpsc::Receiver;
 use theme::*;
 
-const GKEYS: [&str; 5] = ["G1", "G2", "G3", "G4", "G5"];
-
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -34,6 +32,7 @@ fn main() -> eframe::Result {
 enum View {
     Macros,
     Appearance,
+    Devices,
     Device,
     Daemon,
     About,
@@ -44,6 +43,12 @@ struct App {
     ui_cfg: UiConfig,
     view: View,
     selected: Option<String>,
+    /// Kurzname des Geräts, dessen Tasten gerade angezeigt werden
+    device: String,
+    dev_edit: std::collections::HashMap<String, String>,
+    new_alias: String,
+    new_match: String,
+    input_names: Vec<String>,
     rename_buf: String,
     rename_for: Option<String>,
     status: String,
@@ -68,20 +73,27 @@ impl App {
         let view = match std::env::var("G915_VIEW").as_deref() {
             Ok("appearance") => View::Appearance,
             Ok("device") => View::Device,
+            Ok("devices") => View::Devices,
             Ok("daemon") => View::Daemon,
             Ok("about") => View::About,
             _ => View::Macros,
         };
         let selected = std::env::var("G915_KEY")
             .ok()
-            .and_then(|k| cfg.keys.get(&format!("G{k}")).cloned())
+            .and_then(|k| cfg.bindings.get("g915").and_then(|b| b.get(&format!("G{k}"))).cloned())
             .or_else(|| cfg.macros.keys().next().cloned());
+        let device = if cfg.devices.contains_key("g915") { "g915".to_string() } else { cfg.devices.keys().next().cloned().unwrap_or_default() };
         let mut app = Self {
             cfg,
             hex_input: ui_cfg.accent.clone(),
             ui_cfg,
             view,
             selected,
+            device,
+            dev_edit: Default::default(),
+            new_alias: String::new(),
+            new_match: String::new(),
+            input_names: Vec::new(),
             rename_buf: String::new(),
             rename_for: None,
             status,
@@ -101,6 +113,21 @@ impl App {
         app
     }
 
+    fn device_buttons(&self) -> Vec<String> {
+        self.cfg.devices.get(&self.device).map(|d| d.button_names()).unwrap_or_default()
+    }
+
+    fn owner(&self, button: &str) -> Option<String> {
+        self.cfg.bindings.get(&self.device).and_then(|b| b.get(button)).cloned()
+    }
+
+    fn device_title(&self, alias: &str) -> String {
+        match self.cfg.devices.get(alias) {
+            Some(d) => d.title.clone().unwrap_or_else(|| if d.backend == config::Backend::Hidpp { format!("{} G-Tasten", alias.to_uppercase()) } else { alias.to_string() }),
+            None => alias.to_string(),
+        }
+    }
+
     fn accent(&self) -> Color32 {
         self.ui_cfg.color()
     }
@@ -118,7 +145,14 @@ impl App {
 
     fn refresh_device(&mut self) {
         self.dev = None;
-        self.dev_rx = Some(device::spawn());
+        let needle = self
+            .cfg
+            .devices
+            .values()
+            .find(|d| d.backend == config::Backend::Hidpp)
+            .map(|d| d.match_name.clone())
+            .unwrap_or_else(|| "G915".into());
+        self.dev_rx = Some(device::spawn(needle));
     }
 }
 
@@ -168,6 +202,11 @@ fn key_row(ui: &mut egui::Ui, key: &str, title: &str, sub: &str, selected: bool,
         p.text(egui::pos2(x, rect.center().y + 11.0), Align2::LEFT_CENTER, sub, FontId::monospace(13.0), subc);
     }
     resp.clicked()
+}
+
+/// "KEY_F13" -> "F13", "BTN_SIDE" -> "SIDE", "G1" bleibt "G1".
+fn short_name(b: &str) -> &str {
+    b.strip_prefix("KEY_").or_else(|| b.strip_prefix("BTN_")).unwrap_or(b)
 }
 
 fn steps_label(n: usize) -> String {
@@ -495,18 +534,35 @@ impl eframe::App for App {
                     ui.add_space(18.0);
                     ui.horizontal(|ui| {
                         ui.add_space(20.0);
-                        label_caps(ui, "G-Tasten");
+                        if self.cfg.devices.len() > 1 {
+                            let titles: Vec<(String, String)> =
+                                self.cfg.devices.keys().map(|a| (a.clone(), self.device_title(a))).collect();
+                            let cur = self.device_title(&self.device);
+                            egui::ComboBox::from_id_salt("device").width(200.0).selected_text(cur).show_ui(ui, |ui| {
+                                for (alias, title) in titles {
+                                    if ui.selectable_label(self.device == alias, title).clicked() {
+                                        self.device = alias;
+                                    }
+                                }
+                            });
+                        } else {
+                            label_caps(ui, &self.device_title(&self.device));
+                        }
                     });
                     ui.add_space(10.0);
                     hairline(ui, LINE_SOFT);
-                    for key in GKEYS {
-                        let assigned = self.cfg.keys.get(key).cloned();
+                    let evdev = self.cfg.devices.get(&self.device).map(|d| d.backend == config::Backend::Evdev).unwrap_or(false);
+                    for key in self.device_buttons() {
+                        let assigned = self.owner(&key);
+                        let mode = assigned.as_ref().and_then(|n| self.cfg.macros.get(n)).map(|m| mode_name(m.mode).to_string()).unwrap_or_default();
                         let (title, sub) = match &assigned {
-                            Some(n) => (n.clone(), self.cfg.macros.get(n).map(|m| mode_name(m.mode).to_string()).unwrap_or_default()),
+                            Some(n) => (n.clone(), if evdev { format!("{} · {mode}", short_name(&key)) } else { mode }),
                             None => (String::new(), String::new()),
                         };
                         let sel = assigned.is_some() && assigned == self.selected;
-                        if key_row(ui, key, &title, &sub, sel, accent, 52.0) {
+                        let label: String = short_name(&key).chars().take(3).collect();
+                        let title = if assigned.is_none() && evdev { String::new() } else { title };
+                        if key_row(ui, &label, &title, &sub, sel, accent, 52.0) {
                             if let Some(n) = assigned {
                                 self.selected = Some(n);
                                 self.recording = None;
@@ -540,7 +596,7 @@ impl eframe::App for App {
                         for name in names {
                             let m = &self.cfg.macros[&name];
                             let sub = format!("{} · {}", mode_name(m.mode), steps_label(m.steps.len()));
-                            let keys: Vec<&str> = GKEYS.iter().copied().filter(|k| self.cfg.keys.get(*k) == Some(&name)).collect();
+                            let keys: Vec<String> = self.device_buttons().into_iter().filter(|k| self.owner(k).as_ref() == Some(&name)).map(|k| short_name(&k).to_string()).collect();
                             let sel = self.selected.as_deref() == Some(name.as_str());
                             if library_row(ui, &name, &sub, &keys.join(" "), sel, accent) {
                                 self.selected = Some(name.clone());
@@ -556,7 +612,7 @@ impl eframe::App for App {
                     });
                     ui.add_space(10.0);
                     hairline(ui, LINE_SOFT);
-                    for (v, name) in [(View::Appearance, "Darstellung"), (View::Device, "Gerät"), (View::Daemon, "Daemon"), (View::About, "Über")] {
+                    for (v, name) in [(View::Appearance, "Darstellung"), (View::Devices, "Geräte"), (View::Device, "Status"), (View::Daemon, "Daemon"), (View::About, "Über")] {
                         let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
                         let sel = self.view == v;
                         if sel {
@@ -572,6 +628,9 @@ impl eframe::App for App {
                             if v == View::Device && self.dev.is_none() && self.dev_rx.is_none() {
                                 self.refresh_device();
                             }
+                            if v == View::Devices {
+                                self.input_names = g915d::runner::list_input_names();
+                            }
                             if v == View::Daemon && self.daemon_rx.is_none() {
                                 self.daemon_rx = Some(daemon::spawn_query());
                             }
@@ -585,6 +644,9 @@ impl eframe::App for App {
                 View::Macros => self.macros_view(ui, accent, &mut captured, &mut changed),
                 View::Appearance => {
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.appearance_view(ui, &ctx, accent));
+                }
+                View::Devices => {
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.devices_view(ui, accent, &mut changed));
                 }
                 View::Device => {
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.device_view(ui, accent));
@@ -662,9 +724,11 @@ impl App {
                 if let Some(m) = self.cfg.macros.remove(&name) {
                     self.cfg.macros.insert(wanted.clone(), m);
                 }
-                for v in self.cfg.keys.values_mut() {
-                    if *v == name {
-                        *v = wanted.clone();
+                for b in self.cfg.bindings.values_mut() {
+                    for v in b.values_mut() {
+                        if *v == name {
+                            *v = wanted.clone();
+                        }
                     }
                 }
                 self.selected = Some(wanted.clone());
@@ -681,10 +745,12 @@ impl App {
         ui.horizontal(|ui| {
             label_caps(ui, "Zuweisung");
             ui.add_space(8.0);
-            for key in GKEYS {
-                let owner = self.cfg.keys.get(key).cloned();
+            for key in self.device_buttons() {
+                let owner = self.owner(&key);
                 let mine = owner.as_deref() == Some(name.as_str());
-                let (rect, resp) = ui.allocate_exact_size(Vec2::new(46.0, 30.0), Sense::click());
+                let label = short_name(&key).to_string();
+                let w = (label.chars().count() as f32 * 9.0 + 20.0).max(46.0);
+                let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 30.0), Sense::click());
                 let (fg, tip) = if mine {
                     ui.painter().rect_filled(rect, 3.0, accent);
                     (on_accent(accent), "Klick hebt die Zuweisung auf".to_string())
@@ -695,18 +761,29 @@ impl App {
                         None => (TEXT, "Frei – Klick weist diese Taste zu".to_string()),
                     }
                 };
-                ui.painter().text(rect.center(), Align2::CENTER_CENTER, key, FontId::monospace(13.0), fg);
+                ui.painter().text(rect.center(), Align2::CENTER_CENTER, &label, FontId::monospace(13.0), fg);
                 if resp.on_hover_text(tip).clicked() {
+                    let dev = self.device.clone();
                     if mine {
-                        self.cfg.keys.remove(key);
+                        if let Some(b) = self.cfg.bindings.get_mut(&dev) {
+                            b.remove(&key);
+                        }
+                        self.cfg.bindings.retain(|_, b| !b.is_empty());
                     } else {
-                        self.cfg.keys.insert(key.to_string(), name.clone());
+                        self.cfg.bindings.entry(dev).or_default().insert(key.clone(), name.clone());
                     }
                     *changed = true;
                 }
             }
             ui.add_space(8.0);
-            let used: Vec<&str> = GKEYS.iter().copied().filter(|k| self.cfg.keys.get(*k) == Some(&name)).collect();
+            let mut used: Vec<String> = Vec::new();
+            for (alias, b) in &self.cfg.bindings {
+                for (btn, n) in b {
+                    if n == &name {
+                        used.push(if self.cfg.devices.len() > 1 { format!("{alias}: {}", short_name(btn)) } else { short_name(btn).to_string() });
+                    }
+                }
+            }
             let hint = if used.is_empty() { "Keiner Taste zugewiesen, nur gespeichert".to_string() } else { format!("Läuft auf {}", used.join(", ")) };
             ui.label(RichText::new(hint).color(MUTED));
         });
@@ -755,7 +832,10 @@ impl App {
         }
         if delete {
             self.cfg.macros.remove(&name);
-            self.cfg.keys.retain(|_, v| *v != name);
+            for b in self.cfg.bindings.values_mut() {
+                b.retain(|_, v| *v != name);
+            }
+            self.cfg.bindings.retain(|_, b| !b.is_empty());
             self.selected = self.cfg.macros.keys().next().cloned();
             self.recording = None;
             *changed = true;
@@ -848,11 +928,126 @@ impl App {
         });
     }
 
+    fn devices_view(&mut self, ui: &mut egui::Ui, accent: Color32, changed: &mut bool) {
+        label_caps(ui, "Einstellungen");
+        ui.add_space(4.0);
+        ui.label(RichText::new("Geräte").font(semibold(28.0)));
+        ui.add_space(6.0);
+        ui.label(RichText::new("Tastaturen und Mäuse, deren Tasten Makros auslösen können.").color(MUTED));
+        ui.add_space(18.0);
+        ui.set_max_width(720.0);
+        let aliases: Vec<String> = self.cfg.devices.keys().cloned().collect();
+        let only_one = aliases.len() <= 1;
+        let mut remove: Option<String> = None;
+        for alias in aliases {
+            hairline(ui, LINE_SOFT);
+            ui.add_space(10.0);
+            let Some(d) = self.cfg.devices.get_mut(&alias) else { continue };
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&alias).font(semibold(16.0)));
+                let kind = if d.backend == config::Backend::Hidpp { "HID++ · Logitech G-Tasten" } else { "evdev · beliebiges Gerät" };
+                ui.label(RichText::new(kind).monospace().size(12.0).color(MUTED));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add_enabled(!only_one, egui::Button::new(RichText::new("Entfernen").color(MUTED))).clicked() {
+                        remove = Some(alias.clone());
+                    }
+                });
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.allocate_ui_with_layout(Vec2::new(150.0, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.set_min_size(Vec2::new(150.0, 26.0));
+                    ui.label(RichText::new("Name enthält").color(MUTED));
+                });
+                *changed |= ui.add(egui::TextEdit::singleline(&mut d.match_name).desired_width(300.0).font(FontId::monospace(13.0))).changed();
+            });
+            ui.horizontal(|ui| {
+                ui.allocate_ui_with_layout(Vec2::new(150.0, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.set_min_size(Vec2::new(150.0, 26.0));
+                    ui.label(RichText::new(if d.backend == config::Backend::Hidpp { "G-Tasten" } else { "Tasten" }).color(MUTED));
+                });
+                if d.backend == config::Backend::Hidpp {
+                    let mut n = d.gkeys.unwrap_or(5);
+                    if ui.add(egui::DragValue::new(&mut n).range(1..=32)).changed() {
+                        d.gkeys = Some(n);
+                        *changed = true;
+                    }
+                } else {
+                    let buf = self.dev_edit.entry(alias.clone()).or_insert_with(|| d.buttons.join(", "));
+                    let r = ui.add(egui::TextEdit::singleline(buf).desired_width(420.0).font(FontId::monospace(13.0)).hint_text("z. B. KEY_F13, BTN_SIDE"));
+                    if r.changed() {
+                        d.buttons = buf.split(',').map(|b| b.trim().to_uppercase()).filter(|b| !b.is_empty()).collect();
+                        *changed = true;
+                    }
+                }
+            });
+            ui.add_space(10.0);
+        }
+        hairline(ui, LINE_SOFT);
+        if let Some(a) = remove {
+            self.cfg.devices.remove(&a);
+            self.cfg.bindings.remove(&a);
+            self.dev_edit.remove(&a);
+            if self.device == a {
+                self.device = self.cfg.devices.keys().next().cloned().unwrap_or_default();
+            }
+            *changed = true;
+        }
+
+        ui.add_space(22.0);
+        ui.label(RichText::new("Gerät hinzufügen").font(semibold(16.0)));
+        ui.label(RichText::new("Beliebige Tastatur oder Maus über evdev. Die Taste wirkt zusätzlich weiter im Programm, das Gerät wird nicht gesperrt.").color(MUTED));
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            label_caps(ui, "Kurzname");
+            ui.add(egui::TextEdit::singleline(&mut self.new_alias).desired_width(130.0).font(FontId::monospace(13.0)).hint_text("numpad"));
+            label_caps(ui, "Name enthält");
+            ui.add(egui::TextEdit::singleline(&mut self.new_match).desired_width(260.0).font(FontId::monospace(13.0)).hint_text("Teil des Gerätenamens"));
+        });
+        let alias = self.new_alias.trim().to_string();
+        let alias_ok = !alias.is_empty() && alias.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        let free = !self.cfg.devices.contains_key(&alias);
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let ok = alias_ok && free && !self.new_match.trim().is_empty();
+            if ui.add_enabled(ok, egui::Button::new(RichText::new("+ HINZUFÜGEN").monospace().size(12.0).color(if ok { accent } else { MUTED }))).clicked() {
+                self.cfg.devices.insert(
+                    alias.clone(),
+                    config::DeviceCfg { backend: config::Backend::Evdev, match_name: self.new_match.trim().to_string(), title: None, gkeys: None, buttons: vec![] },
+                );
+                self.device = alias.clone();
+                self.new_alias.clear();
+                self.new_match.clear();
+                self.status = "Gerät hinzugefügt – trage jetzt seine Tasten ein, z. B. KEY_F13.".into();
+                *changed = true;
+            }
+            if !alias.is_empty() && !alias_ok {
+                ui.label(RichText::new("Kurzname: nur Buchstaben, Ziffern, - und _").color(WARN));
+            } else if !alias.is_empty() && !free {
+                ui.label(RichText::new("Dieser Kurzname ist schon vergeben.").color(WARN));
+            }
+        });
+        ui.add_space(18.0);
+        ui.horizontal(|ui| {
+            label_caps(ui, "Erkannte Eingabegeräte");
+            if ui.add(egui::Button::new(RichText::new("AKTUALISIEREN").monospace().size(12.0).color(MUTED)).stroke(Stroke::NONE).fill(Color32::TRANSPARENT)).clicked() {
+                self.input_names = g915d::runner::list_input_names();
+            }
+        });
+        ui.add_space(6.0);
+        let names = self.input_names.clone();
+        for n in names {
+            if ui.add(egui::Button::new(RichText::new(&n).monospace().size(12.5)).stroke(Stroke::NONE).fill(Color32::TRANSPARENT)).on_hover_text("Klick übernimmt den Namen").clicked() {
+                self.new_match = n;
+            }
+        }
+    }
+
     fn device_view(&mut self, ui: &mut egui::Ui, accent: Color32) {
         label_caps(ui, "Einstellungen");
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Gerät").font(semibold(28.0)));
+            ui.label(RichText::new("Status").font(semibold(28.0)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add_enabled(self.dev_rx.is_none(), egui::Button::new(RichText::new("Aktualisieren").monospace().size(12.0))).clicked() {
                     self.refresh_device();

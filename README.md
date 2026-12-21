@@ -41,3 +41,14 @@ Voraussetzung: Benutzer in Gruppe `input` (für /dev/hidraw* und /dev/uinput).
 Einstellungen: Darstellung (Akzentfarbe, gespeichert in `~/.config/g915-hub/ui.toml`) und Gerät
 (Verbindung, Akkuspannung, Protokoll; nur lesende HID++-Abfragen, nur auf der Geräte-Seite),
 Daemon (Status, Start/Stopp/Neustart, Autostart über `systemctl --user`, Log) und Über.
+
+## Mehrere Geräte
+Makros sind von Geräten getrennt. Die Datei kennt drei Teile:
+- `[macros."Name"]` – die Bibliothek
+- `[devices.<kurzname>]` – `backend = "hidpp"` (Logitech G-Tasten) oder `"evdev"` (beliebige Tastatur/Maus),
+  `match = "Teil des Gerätenamens"`; bei evdev `buttons = ["KEY_F13", "BTN_SIDE"]`
+- `[bindings.<kurzname>]` – `G1 = "Name"` bzw. `KEY_F13 = "Name"`
+
+Das evdev-Backend liest nur mit und sperrt das Gerät nicht: Die Taste wirkt zusätzlich weiter in Programmen.
+Es werden nur Geräte geöffnet, die in `devices` stehen. `g915d --check` prüft die Datei ohne Hardware.
+Tests: `cargo test --workspace`; der uinput-Test mit Wegwerf-Gerät: `cargo test -p g915d -- --ignored`.
