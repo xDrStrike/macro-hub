@@ -5,10 +5,9 @@ use crate::keys::{key_from_name, key_name};
 use evdev::{EventType, KeyCode};
 use hidpp::{find_device_by_name, Device};
 use std::{
-    os::fd::AsRawFd,
-    time::Instant,
     collections::{HashMap, HashSet},
     fs, io,
+    os::fd::AsRawFd,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -17,6 +16,7 @@ use std::{
     },
     thread,
     time::Duration,
+    time::Instant,
 };
 
 /// Zustand, den alle Geräte-Threads teilen.
@@ -30,7 +30,12 @@ pub struct Shared {
 
 impl Shared {
     pub fn new(cfg: Config, out: Arc<Mutex<Output>>) -> Arc<Self> {
-        Arc::new(Self { cfg: RwLock::new(cfg), out, shutdown: Mutex::new(HashMap::new()), started: Mutex::new(HashSet::new()) })
+        Arc::new(Self {
+            cfg: RwLock::new(cfg),
+            out,
+            shutdown: Mutex::new(HashMap::new()),
+            started: Mutex::new(HashSet::new()),
+        })
     }
 
     /// G-Tasten wieder freigeben (Software-Modus aus) – bei Beenden des Daemons.
@@ -57,7 +62,11 @@ impl Triggers {
     pub fn handle(&mut self, shared: &Arc<Shared>, alias: &str, button: &str, pressed: bool) {
         let m: Option<Macro> = {
             let cfg = shared.cfg.read().unwrap();
-            cfg.bindings.get(alias).and_then(|b| b.get(button)).and_then(|n| cfg.macros.get(n)).cloned()
+            cfg.bindings
+                .get(alias)
+                .and_then(|b| b.get(button))
+                .and_then(|n| cfg.macros.get(n))
+                .cloned()
         };
         let Some(m) = m else { return };
         if pressed {
@@ -88,7 +97,14 @@ impl Triggers {
         }
         let stop = Arc::new(AtomicBool::new(false));
         let active = Arc::new(AtomicBool::new(true));
-        self.running.insert(button.to_string(), Running { mode: m.mode, stop: stop.clone(), active: active.clone() });
+        self.running.insert(
+            button.to_string(),
+            Running {
+                mode: m.mode,
+                stop: stop.clone(),
+                active: active.clone(),
+            },
+        );
         let out = shared.out.clone();
         thread::spawn(move || {
             loop {
@@ -107,8 +123,14 @@ impl Triggers {
 
 /// Startet für jedes konfigurierte Gerät, das noch keinen Thread hat, einen Thread.
 pub fn spawn_missing(shared: &Arc<Shared>) {
-    let devices: Vec<(String, DeviceCfg)> =
-        shared.cfg.read().unwrap().devices.iter().map(|(a, d)| (a.clone(), d.clone())).collect();
+    let devices: Vec<(String, DeviceCfg)> = shared
+        .cfg
+        .read()
+        .unwrap()
+        .devices
+        .iter()
+        .map(|(a, d)| (a.clone(), d.clone()))
+        .collect();
     for (alias, d) in devices {
         if !shared.started.lock().unwrap().insert(alias.clone()) {
             continue;
@@ -157,11 +179,21 @@ fn run_device(alias: &str, shared: &Arc<Shared>, session: Session) {
 
 fn hidpp_session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &mut Triggers) -> io::Result<()> {
     let mut dev = find_device_by_name(&dcfg.match_name)?;
-    let gkey = dev.feature_index(0x8010)?.ok_or_else(|| io::Error::other("Feature GKEY nicht unterstützt"))?;
+    let gkey = dev
+        .feature_index(0x8010)?
+        .ok_or_else(|| io::Error::other("Feature GKEY nicht unterstützt"))?;
     let count = dev.call(gkey, 0, &[])?.first().copied().unwrap_or(0);
     dev.send(gkey, 2, &[1])?; // Software-Modus
-    shared.shutdown.lock().unwrap().insert(alias.to_string(), (dev.try_clone()?, gkey));
-    println!("[{alias}] Verbunden: {} (Index {}), {count} G-Tasten aktiv", dev.path.display(), dev.index);
+    shared
+        .shutdown
+        .lock()
+        .unwrap()
+        .insert(alias.to_string(), (dev.try_clone()?, gkey));
+    println!(
+        "[{alias}] Verbunden: {} (Index {}), {count} G-Tasten aktiv",
+        dev.path.display(),
+        dev.index
+    );
 
     let debug = std::env::var_os("MACROHUB_DEBUG").is_some();
     let mut prev = 0u32;
@@ -203,7 +235,10 @@ pub fn find_input_nodes(name_part: &str) -> Vec<(PathBuf, String)> {
         .flatten()
         .filter(|e| e.file_name().to_string_lossy().starts_with("event"))
         .filter_map(|e| {
-            let name = fs::read_to_string(e.path().join("device/name")).ok()?.trim().to_string();
+            let name = fs::read_to_string(e.path().join("device/name"))
+                .ok()?
+                .trim()
+                .to_string();
             Some((PathBuf::from("/dev/input").join(e.file_name()), name))
         })
         .filter(|(_, n)| !n.starts_with("macro-hub") && n.to_lowercase().contains(&needle))
@@ -223,19 +258,37 @@ impl InputNodes {
             let msg = format!("kein Eingabegerät mit '{name_part}' gefunden");
             return Err(io::Error::new(io::ErrorKind::NotFound, msg));
         }
-        let devs = nodes.iter().map(|(p, _)| evdev::Device::open(p)).collect::<io::Result<Vec<_>>>()?;
-        let label = nodes.iter().map(|(p, n)| format!("{n} ({})", p.display())).collect::<Vec<_>>().join(", ");
+        let devs = nodes
+            .iter()
+            .map(|(p, _)| evdev::Device::open(p))
+            .collect::<io::Result<Vec<_>>>()?;
+        let label = nodes
+            .iter()
+            .map(|(p, n)| format!("{n} ({})", p.display()))
+            .collect::<Vec<_>>()
+            .join(", ");
         Ok((Self(devs), label))
     }
 
     /// Wartet höchstens `timeout_ms` und liefert (Taste, gedrückt).
     fn poll_keys(&mut self, timeout_ms: i32) -> io::Result<Vec<(KeyCode, bool)>> {
-        let mut fds: Vec<libc::pollfd> =
-            self.0.iter().map(|d| libc::pollfd { fd: d.as_raw_fd(), events: libc::POLLIN, revents: 0 }).collect();
+        let mut fds: Vec<libc::pollfd> = self
+            .0
+            .iter()
+            .map(|d| libc::pollfd {
+                fd: d.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            })
+            .collect();
         // SAFETY: `fds` ist ein gültiger Puffer der angegebenen Länge.
         if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout_ms) } < 0 {
             let e = io::Error::last_os_error();
-            return if e.kind() == io::ErrorKind::Interrupted { Ok(Vec::new()) } else { Err(e) };
+            return if e.kind() == io::ErrorKind::Interrupted {
+                Ok(Vec::new())
+            } else {
+                Err(e)
+            };
         }
         let mut keys = Vec::new();
         for (dev, fd) in self.0.iter_mut().zip(&fds) {
@@ -261,7 +314,13 @@ fn evdev_session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: 
             triggers.handle(shared, alias, &key_name(code), pressed);
         }
         // Gerät entfernt oder anders eingestellt: neu verbinden.
-        let current = shared.cfg.read().unwrap().devices.get(alias).map(|d| (d.backend, d.match_name.clone()));
+        let current = shared
+            .cfg
+            .read()
+            .unwrap()
+            .devices
+            .get(alias)
+            .map(|d| (d.backend, d.match_name.clone()));
         if current != Some((dcfg.backend, dcfg.match_name.clone())) {
             return Ok(());
         }
@@ -271,7 +330,11 @@ fn evdev_session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: 
 /// "Taste drücken zum Erkennen": wartet auf die erste gedrückte Taste des Geräts.
 /// Liefert `Ok(None)` bei Zeitablauf, Abbruch oder Esc. Linke und rechte Maustaste
 /// werden ignoriert, weil man sie zum Bedienen der GUI braucht.
-pub fn capture_button(name_part: String, timeout: Duration, cancel: Arc<AtomicBool>) -> Receiver<Result<Option<String>, String>> {
+pub fn capture_button(
+    name_part: String,
+    timeout: Duration,
+    cancel: Arc<AtomicBool>,
+) -> Receiver<Result<Option<String>, String>> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let run = || -> io::Result<Option<String>> {

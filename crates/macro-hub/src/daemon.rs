@@ -30,7 +30,13 @@ pub fn query() -> Status {
     let mut st = Status::default();
     if let Some((_, out)) = run(
         "systemctl",
-        &["--user", "show", UNIT, "-p", "LoadState,ActiveState,MainPID,ActiveEnterTimestamp,UnitFileState"],
+        &[
+            "--user",
+            "show",
+            UNIT,
+            "-p",
+            "LoadState,ActiveState,MainPID,ActiveEnterTimestamp,UnitFileState",
+        ],
     ) {
         for line in out.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
@@ -42,7 +48,11 @@ pub fn query() -> Status {
                 "ActiveEnterTimestamp" if !v.is_empty() => {
                     // "Sun 2026-12-20 19:10:21 CET" -> "2026-12-20 19:10:21"
                     let parts: Vec<&str> = v.split_whitespace().collect();
-                    st.since = Some(if parts.len() >= 3 { format!("{} {}", parts[1], parts[2]) } else { v.to_string() });
+                    st.since = Some(if parts.len() >= 3 {
+                        format!("{} {}", parts[1], parts[2])
+                    } else {
+                        v.to_string()
+                    });
                 }
                 _ => {}
             }
@@ -54,8 +64,15 @@ pub fn query() -> Status {
         }
     }
     if st.installed {
-        if let Some((_, out)) = run("journalctl", &["--user", "-u", UNIT, "-n", "12", "--no-pager", "-o", "short"]) {
-            st.log = out.lines().filter(|l| !l.starts_with("-- ")).map(str::to_string).collect();
+        if let Some((_, out)) = run(
+            "journalctl",
+            &["--user", "-u", UNIT, "-n", "12", "--no-pager", "-o", "short"],
+        ) {
+            st.log = out
+                .lines()
+                .filter(|l| !l.starts_with("-- "))
+                .map(str::to_string)
+                .collect();
         }
     }
     st

@@ -1,8 +1,6 @@
 use crate::config::Step;
 use crate::keys::{parse_button, parse_combo};
-use evdev::{
-    uinput::VirtualDevice, AttributeSet, KeyCode, KeyEvent, RelativeAxisCode,
-};
+use evdev::{uinput::VirtualDevice, AttributeSet, KeyCode, KeyEvent, RelativeAxisCode};
 use std::{
     io,
     sync::atomic::{AtomicBool, Ordering},

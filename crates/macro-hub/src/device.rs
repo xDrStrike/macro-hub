@@ -23,7 +23,10 @@ pub fn read(needle: &str) -> Result<DeviceInfo, String> {
         None => None,
     };
     let battery = match dev.feature_index(0x1001).map_err(e)? {
-        Some(i) => dev.call(i, 0, &[]).ok().map(|r| (u16::from_be_bytes([r[0], r[1]]), r[2])),
+        Some(i) => dev
+            .call(i, 0, &[])
+            .ok()
+            .map(|r| (u16::from_be_bytes([r[0], r[1]]), r[2])),
         None => None,
     };
     let wired = hidpp::hidpp_nodes()

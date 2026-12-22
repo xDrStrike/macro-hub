@@ -3,7 +3,7 @@ use hidpp::*;
 use std::{thread, time::Duration};
 
 fn main() -> std::io::Result<()> {
-        let mut dev = find_device_by_name("G915")?;
+    let mut dev = find_device_by_name("G915")?;
     let gkey = dev.feature_index(0x8010)?.expect("GKEY nicht unterstützt");
     let count = dev.call(gkey, 0, &[])?;
     println!("GKEY-Index {gkey}, getCount -> {:02x?}", &count[..4]);

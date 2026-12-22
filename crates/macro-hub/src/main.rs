@@ -100,7 +100,11 @@ impl App {
             .ok()
             .and_then(|k| cfg.bindings.get("g915").and_then(|b| b.get(&format!("G{k}"))).cloned())
             .or_else(|| cfg.macros.keys().next().cloned());
-        let device = if cfg.devices.contains_key("g915") { "g915".to_string() } else { cfg.devices.keys().next().cloned().unwrap_or_default() };
+        let device = if cfg.devices.contains_key("g915") {
+            "g915".to_string()
+        } else {
+            cfg.devices.keys().next().cloned().unwrap_or_default()
+        };
         let mut app = Self {
             cfg,
             hex_input: ui_cfg.accent.clone(),
@@ -133,7 +137,11 @@ impl App {
     }
 
     fn device_buttons(&self) -> Vec<String> {
-        self.cfg.devices.get(&self.device).map(|d| d.button_names()).unwrap_or_default()
+        self.cfg
+            .devices
+            .get(&self.device)
+            .map(|d| d.button_names())
+            .unwrap_or_default()
     }
 
     fn owner(&self, button: &str) -> Option<String> {
@@ -142,7 +150,13 @@ impl App {
 
     fn device_title(&self, alias: &str) -> String {
         match self.cfg.devices.get(alias) {
-            Some(d) => d.title.clone().unwrap_or_else(|| if d.backend == config::Backend::Hidpp { format!("{} G-Tasten", alias.to_uppercase()) } else { alias.to_string() }),
+            Some(d) => d.title.clone().unwrap_or_else(|| {
+                if d.backend == config::Backend::Hidpp {
+                    format!("{} G-Tasten", alias.to_uppercase())
+                } else {
+                    alias.to_string()
+                }
+            }),
             None => alias.to_string(),
         }
     }
@@ -210,15 +224,39 @@ fn key_row(ui: &mut egui::Ui, key: &str, title: &str, sub: &str, selected: bool,
     } else {
         p.rect_stroke(kb, 3.0, Stroke::new(1.0, FIELD_LINE), egui::StrokeKind::Inside);
     }
-    let kc = if selected { on_accent(accent) } else if empty { MUTED } else { TEXT };
+    let kc = if selected {
+        on_accent(accent)
+    } else if empty {
+        MUTED
+    } else {
+        TEXT
+    };
     p.text(kb.center(), Align2::CENTER_CENTER, key, FontId::monospace(13.0), kc);
     let x = kb.right() + 12.0;
     if empty {
-        p.text(egui::pos2(x, rect.center().y), Align2::LEFT_CENTER, "unbelegt", FontId::proportional(15.5), MUTED);
+        p.text(
+            egui::pos2(x, rect.center().y),
+            Align2::LEFT_CENTER,
+            "unbelegt",
+            FontId::proportional(15.5),
+            MUTED,
+        );
     } else {
-        p.text(egui::pos2(x, rect.center().y - 10.0), Align2::LEFT_CENTER, title, FontId::proportional(15.5), TEXT);
+        p.text(
+            egui::pos2(x, rect.center().y - 10.0),
+            Align2::LEFT_CENTER,
+            title,
+            FontId::proportional(15.5),
+            TEXT,
+        );
         let subc = if selected { accent } else { MUTED };
-        p.text(egui::pos2(x, rect.center().y + 11.0), Align2::LEFT_CENTER, sub, FontId::monospace(13.0), subc);
+        p.text(
+            egui::pos2(x, rect.center().y + 11.0),
+            Align2::LEFT_CENTER,
+            sub,
+            FontId::monospace(13.0),
+            subc,
+        );
     }
     resp.clicked()
 }
@@ -229,7 +267,11 @@ fn short_name(b: &str) -> &str {
 }
 
 fn steps_label(n: usize) -> String {
-    if n == 1 { "1 Schritt".into() } else { format!("{n} Schritte") }
+    if n == 1 {
+        "1 Schritt".into()
+    } else {
+        format!("{n} Schritte")
+    }
 }
 
 fn mode_name(mode: Mode) -> &'static str {
@@ -250,13 +292,35 @@ fn library_row(ui: &mut egui::Ui, title: &str, sub: &str, keys: &str, selected: 
         p.rect_filled(rect, 0.0, SURFACE);
     }
     p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, LINE_SOFT));
-    let right = if keys.is_empty() { rect.right() - 20.0 } else { rect.right() - 36.0 - keys.chars().count() as f32 * 8.0 };
+    let right = if keys.is_empty() {
+        rect.right() - 20.0
+    } else {
+        rect.right() - 36.0 - keys.chars().count() as f32 * 8.0
+    };
     let clip = egui::Rect::from_min_max(rect.min, egui::pos2(right, rect.max.y));
     let p = ui.painter().with_clip_rect(clip);
-    p.text(egui::pos2(rect.left() + 20.0, rect.center().y - 10.0), Align2::LEFT_CENTER, title, FontId::proportional(15.5), TEXT);
-    p.text(egui::pos2(rect.left() + 20.0, rect.center().y + 11.0), Align2::LEFT_CENTER, sub, FontId::monospace(13.0), if selected { accent } else { MUTED });
+    p.text(
+        egui::pos2(rect.left() + 20.0, rect.center().y - 10.0),
+        Align2::LEFT_CENTER,
+        title,
+        FontId::proportional(15.5),
+        TEXT,
+    );
+    p.text(
+        egui::pos2(rect.left() + 20.0, rect.center().y + 11.0),
+        Align2::LEFT_CENTER,
+        sub,
+        FontId::monospace(13.0),
+        if selected { accent } else { MUTED },
+    );
     if !keys.is_empty() {
-        ui.painter().text(egui::pos2(rect.right() - 20.0, rect.center().y), Align2::RIGHT_CENTER, keys, FontId::monospace(13.0), accent);
+        ui.painter().text(
+            egui::pos2(rect.right() - 20.0, rect.center().y),
+            Align2::RIGHT_CENTER,
+            keys,
+            FontId::monospace(13.0),
+            accent,
+        );
     }
     resp.clicked()
 }
@@ -283,10 +347,23 @@ fn kind_of(s: &Step) -> Kind {
 
 fn set_kind(s: &mut Step, k: Kind) {
     *s = match k {
-        Kind::Key => Step { key: Some(String::new()), ..Default::default() },
-        Kind::Click => Step { click: Some("left".into()), ..Default::default() },
-        Kind::Delay => Step { delay_ms: Some(100), ..Default::default() },
-        Kind::Repeat => Step { repeat: Some(2), steps: Some(vec![]), ..Default::default() },
+        Kind::Key => Step {
+            key: Some(String::new()),
+            ..Default::default()
+        },
+        Kind::Click => Step {
+            click: Some("left".into()),
+            ..Default::default()
+        },
+        Kind::Delay => Step {
+            delay_ms: Some(100),
+            ..Default::default()
+        },
+        Kind::Repeat => Step {
+            repeat: Some(2),
+            steps: Some(vec![]),
+            ..Default::default()
+        },
     };
 }
 
@@ -294,7 +371,14 @@ fn set_kind(s: &mut Step, k: Kind) {
 fn captured_combo(ctx: &egui::Context) -> Option<String> {
     ctx.input(|i| {
         for ev in &i.events {
-            if let egui::Event::Key { key, pressed: true, modifiers, repeat: false, .. } = ev {
+            if let egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                repeat: false,
+                ..
+            } = ev
+            {
                 let mut parts: Vec<String> = vec![];
                 if modifiers.ctrl {
                     parts.push("ctrl".into());
@@ -386,11 +470,13 @@ fn steps_editor(
                     }
                     Kind::Click => {
                         let b = step.click.get_or_insert_with(|| "left".into());
-                        egui::ComboBox::from_id_salt("btn").selected_text(b.clone()).show_ui(ui, |ui| {
-                            for name in ["left", "right", "middle", "side", "extra"] {
-                                *changed |= ui.selectable_value(b, name.to_string(), name).changed();
-                            }
-                        });
+                        egui::ComboBox::from_id_salt("btn")
+                            .selected_text(b.clone())
+                            .show_ui(ui, |ui| {
+                                for name in ["left", "right", "middle", "side", "extra"] {
+                                    *changed |= ui.selectable_value(b, name.to_string(), name).changed();
+                                }
+                            });
                         let mut n = step.count.unwrap_or(1);
                         ui.label(RichText::new("×").monospace().color(MUTED));
                         if ui.add(egui::DragValue::new(&mut n).range(1..=1000)).changed() {
@@ -400,7 +486,9 @@ fn steps_editor(
                     }
                     Kind::Delay => {
                         let ms = step.delay_ms.get_or_insert(100);
-                        *changed |= ui.add(egui::DragValue::new(ms).range(0..=600_000).suffix(" ms")).changed();
+                        *changed |= ui
+                            .add(egui::DragValue::new(ms).range(0..=600_000).suffix(" ms"))
+                            .changed();
                     }
                     Kind::Repeat => {
                         let n = step.repeat.get_or_insert(2);
@@ -412,10 +500,22 @@ fn steps_editor(
                     if small_button(ui, "×").clicked() {
                         remove = Some(i);
                     }
-                    if ui.add_enabled(i + 1 < len, egui::Button::new(RichText::new("↓").monospace().color(MUTED)).min_size(Vec2::splat(26.0))).clicked() {
+                    if ui
+                        .add_enabled(
+                            i + 1 < len,
+                            egui::Button::new(RichText::new("↓").monospace().color(MUTED)).min_size(Vec2::splat(26.0)),
+                        )
+                        .clicked()
+                    {
                         swap = Some((i, i + 1));
                     }
-                    if ui.add_enabled(i > 0, egui::Button::new(RichText::new("↑").monospace().color(MUTED)).min_size(Vec2::splat(26.0))).clicked() {
+                    if ui
+                        .add_enabled(
+                            i > 0,
+                            egui::Button::new(RichText::new("↑").monospace().color(MUTED)).min_size(Vec2::splat(26.0)),
+                        )
+                        .clicked()
+                    {
                         swap = Some((i, i - 1));
                     }
                 });
@@ -427,7 +527,10 @@ fn steps_editor(
                     .fill(SURFACE)
                     .corner_radius(4.0)
                     .inner_margin(egui::Margin::symmetric(12, 6))
-                    .outer_margin(egui::Margin { left: 28, ..Default::default() })
+                    .outer_margin(egui::Margin {
+                        left: 28,
+                        ..Default::default()
+                    })
                     .show(ui, |ui| {
                         let inner = step.steps.get_or_insert_with(Vec::new);
                         steps_editor(ui, inner, recording, captured, changed, accent);
@@ -448,8 +551,15 @@ fn steps_editor(
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 18.0;
-        for (label, kind) in [("+ TASTE", Kind::Key), ("+ PAUSE", Kind::Delay), ("+ WIEDERHOLEN", Kind::Repeat), ("+ MAUSKLICK", Kind::Click)] {
-            let b = egui::Button::new(RichText::new(label).monospace().size(12.0).color(accent)).stroke(Stroke::NONE).fill(Color32::TRANSPARENT);
+        for (label, kind) in [
+            ("+ TASTE", Kind::Key),
+            ("+ PAUSE", Kind::Delay),
+            ("+ WIEDERHOLEN", Kind::Repeat),
+            ("+ MAUSKLICK", Kind::Click),
+        ] {
+            let b = egui::Button::new(RichText::new(label).monospace().size(12.0).color(accent))
+                .stroke(Stroke::NONE)
+                .fill(Color32::TRANSPARENT);
             if ui.add(b).clicked() {
                 let mut step = Step::default();
                 set_kind(&mut step, kind);
@@ -464,10 +574,14 @@ fn kv(ui: &mut egui::Ui, key: &str, add: impl FnOnce(&mut egui::Ui)) {
     hairline(ui, LINE_SOFT);
     ui.horizontal(|ui| {
         ui.add_space(0.0);
-        ui.allocate_ui_with_layout(Vec2::new(150.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.set_min_size(Vec2::new(150.0, 24.0));
-            ui.label(RichText::new(key).color(MUTED));
-        });
+        ui.allocate_ui_with_layout(
+            Vec2::new(150.0, 24.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_min_size(Vec2::new(150.0, 24.0));
+                ui.label(RichText::new(key).color(MUTED));
+            },
+        );
         add(ui);
     });
 }
@@ -476,7 +590,11 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let accent = self.accent();
-        let mut captured = if self.recording.is_some() { captured_combo(&ctx) } else { None };
+        let mut captured = if self.recording.is_some() {
+            captured_combo(&ctx)
+        } else {
+            None
+        };
         let mut changed = false;
 
         // Tastenerkennung: Ergebnis übernehmen; beim Verlassen der Seite abbrechen.
@@ -499,7 +617,10 @@ impl eframe::App for App {
                                 changed = true;
                             }
                         }
-                        Ok(None) => self.status = "Keine Taste erkannt. Manche Tasten (z. B. DPI) senden kein Signal an Linux.".into(),
+                        Ok(None) => {
+                            self.status =
+                                "Keine Taste erkannt. Manche Tasten (z. B. DPI) senden kein Signal an Linux.".into()
+                        }
                         Err(e) => self.status = format!("Erkennung fehlgeschlagen: {e}"),
                     }
                 }
@@ -527,7 +648,11 @@ impl eframe::App for App {
         }
 
         egui::Panel::top("top")
-            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(20, 10)))
+            .frame(
+                egui::Frame::new()
+                    .fill(BG)
+                    .inner_margin(egui::Margin::symmetric(20, 10)),
+            )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("MACRO HUB").font(mono_medium(14.0)));
@@ -541,12 +666,21 @@ impl eframe::App for App {
                                 match config::save(&self.cfg) {
                                     Ok(()) => {
                                         self.dirty = false;
-                                        self.status = "Gespeichert – ein laufender Daemon übernimmt die Änderung automatisch.".into();
+                                        self.status =
+                                            "Gespeichert – ein laufender Daemon übernimmt die Änderung automatisch."
+                                                .into();
                                     }
                                     Err(e) => self.status = format!("Nicht gespeichert: {e}"),
                                 }
                             }
-                            if ui.add(egui::Button::new(RichText::new("Neu laden").color(MUTED)).stroke(Stroke::NONE).fill(Color32::TRANSPARENT)).clicked() {
+                            if ui
+                                .add(
+                                    egui::Button::new(RichText::new("Neu laden").color(MUTED))
+                                        .stroke(Stroke::NONE)
+                                        .fill(Color32::TRANSPARENT),
+                                )
+                                .clicked()
+                            {
                                 let (view, ui_cfg) = (self.view, self.ui_cfg.clone());
                                 *self = App::new();
                                 self.view = view;
@@ -555,11 +689,21 @@ impl eframe::App for App {
                             if self.dirty {
                                 label_caps(ui, "Ungespeichert");
                             }
-                            if ui.add(egui::Button::new(RichText::new("Einstellungen").color(MUTED))).clicked() {
+                            if ui
+                                .add(egui::Button::new(RichText::new("Einstellungen").color(MUTED)))
+                                .clicked()
+                            {
                                 self.view = View::Appearance;
                                 self.recording = None;
                             }
-                        } else if ui.add(egui::Button::new(RichText::new("← Zurück zu den Makros").color(MUTED)).stroke(Stroke::NONE).fill(Color32::TRANSPARENT)).clicked() {
+                        } else if ui
+                            .add(
+                                egui::Button::new(RichText::new("← Zurück zu den Makros").color(MUTED))
+                                    .stroke(Stroke::NONE)
+                                    .fill(Color32::TRANSPARENT),
+                            )
+                            .clicked()
+                        {
                             self.view = View::Macros;
                         }
                     });
@@ -568,7 +712,12 @@ impl eframe::App for App {
         egui::Panel::bottom("bottom")
             .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(20, 6)))
             .show(ui, |ui| {
-                ui.label(RichText::new(self.status.to_uppercase()).monospace().size(12.0).color(MUTED));
+                ui.label(
+                    RichText::new(self.status.to_uppercase())
+                        .monospace()
+                        .size(12.0)
+                        .color(MUTED),
+                );
             });
 
         egui::Panel::left("side")
@@ -582,33 +731,60 @@ impl eframe::App for App {
                     ui.horizontal(|ui| {
                         ui.add_space(20.0);
                         if self.cfg.devices.len() > 1 {
-                            let titles: Vec<(String, String)> =
-                                self.cfg.devices.keys().map(|a| (a.clone(), self.device_title(a))).collect();
+                            let titles: Vec<(String, String)> = self
+                                .cfg
+                                .devices
+                                .keys()
+                                .map(|a| (a.clone(), self.device_title(a)))
+                                .collect();
                             let cur = self.device_title(&self.device);
-                            egui::ComboBox::from_id_salt("device").width(200.0).selected_text(cur).show_ui(ui, |ui| {
-                                for (alias, title) in titles {
-                                    if ui.selectable_label(self.device == alias, title).clicked() {
-                                        self.device = alias;
+                            egui::ComboBox::from_id_salt("device")
+                                .width(200.0)
+                                .selected_text(cur)
+                                .show_ui(ui, |ui| {
+                                    for (alias, title) in titles {
+                                        if ui.selectable_label(self.device == alias, title).clicked() {
+                                            self.device = alias;
+                                        }
                                     }
-                                }
-                            });
+                                });
                         } else {
                             label_caps(ui, &self.device_title(&self.device));
                         }
                     });
                     ui.add_space(10.0);
                     hairline(ui, LINE_SOFT);
-                    let evdev = self.cfg.devices.get(&self.device).map(|d| d.backend == config::Backend::Evdev).unwrap_or(false);
+                    let evdev = self
+                        .cfg
+                        .devices
+                        .get(&self.device)
+                        .map(|d| d.backend == config::Backend::Evdev)
+                        .unwrap_or(false);
                     for key in self.device_buttons() {
                         let assigned = self.owner(&key);
-                        let mode = assigned.as_ref().and_then(|n| self.cfg.macros.get(n)).map(|m| mode_name(m.mode).to_string()).unwrap_or_default();
+                        let mode = assigned
+                            .as_ref()
+                            .and_then(|n| self.cfg.macros.get(n))
+                            .map(|m| mode_name(m.mode).to_string())
+                            .unwrap_or_default();
                         let (title, sub) = match &assigned {
-                            Some(n) => (n.clone(), if evdev { format!("{} · {mode}", short_name(&key)) } else { mode }),
+                            Some(n) => (
+                                n.clone(),
+                                if evdev {
+                                    format!("{} · {mode}", short_name(&key))
+                                } else {
+                                    mode
+                                },
+                            ),
                             None => (String::new(), String::new()),
                         };
                         let sel = assigned.is_some() && assigned == self.selected;
                         let label: String = short_name(&key).chars().take(3).collect();
-                        let title = if assigned.is_none() && evdev { String::new() } else { title };
+                        let title = if assigned.is_none() && evdev {
+                            String::new()
+                        } else {
+                            title
+                        };
                         if key_row(ui, &label, &title, &sub, sel, accent, 52.0) {
                             if let Some(n) = assigned {
                                 self.selected = Some(n);
@@ -622,7 +798,14 @@ impl eframe::App for App {
                         label_caps(ui, "Makros");
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.add_space(14.0);
-                            if ui.add(egui::Button::new(RichText::new("+ NEU").monospace().size(12.0).color(accent)).stroke(Stroke::NONE).fill(Color32::TRANSPARENT)).clicked() {
+                            if ui
+                                .add(
+                                    egui::Button::new(RichText::new("+ NEU").monospace().size(12.0).color(accent))
+                                        .stroke(Stroke::NONE)
+                                        .fill(Color32::TRANSPARENT),
+                                )
+                                .clicked()
+                            {
                                 self.new_macro();
                                 changed = true;
                             }
@@ -643,7 +826,12 @@ impl eframe::App for App {
                         for name in names {
                             let m = &self.cfg.macros[&name];
                             let sub = format!("{} · {}", mode_name(m.mode), steps_label(m.steps.len()));
-                            let keys: Vec<String> = self.device_buttons().into_iter().filter(|k| self.owner(k).as_ref() == Some(&name)).map(|k| short_name(&k).to_string()).collect();
+                            let keys: Vec<String> = self
+                                .device_buttons()
+                                .into_iter()
+                                .filter(|k| self.owner(k).as_ref() == Some(&name))
+                                .map(|k| short_name(&k).to_string())
+                                .collect();
                             let sel = self.selected.as_deref() == Some(name.as_str());
                             if library_row(ui, &name, &sub, &keys.join(" "), sel, accent) {
                                 self.selected = Some(name.clone());
@@ -659,17 +847,35 @@ impl eframe::App for App {
                     });
                     ui.add_space(10.0);
                     hairline(ui, LINE_SOFT);
-                    for (v, name) in [(View::Appearance, "Darstellung"), (View::Devices, "Geräte"), (View::Device, "Status"), (View::Daemon, "Daemon"), (View::About, "Über")] {
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
+                    for (v, name) in [
+                        (View::Appearance, "Darstellung"),
+                        (View::Devices, "Geräte"),
+                        (View::Device, "Status"),
+                        (View::Daemon, "Daemon"),
+                        (View::About, "Über"),
+                    ] {
+                        let (rect, resp) =
+                            ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
                         let sel = self.view == v;
                         if sel {
                             ui.painter().rect_filled(rect, 0.0, RAISED);
                         } else if resp.hovered() {
                             ui.painter().rect_filled(rect, 0.0, SURFACE);
                         }
-                        ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, LINE_SOFT));
-                        let font = if sel { FontId::proportional(14.0) } else { FontId::proportional(14.0) };
-                        ui.painter().text(rect.left_center() + Vec2::new(20.0, 0.0), Align2::LEFT_CENTER, name, font, if sel { TEXT } else { MUTED });
+                        ui.painter()
+                            .line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, LINE_SOFT));
+                        let font = if sel {
+                            FontId::proportional(14.0)
+                        } else {
+                            FontId::proportional(14.0)
+                        };
+                        ui.painter().text(
+                            rect.left_center() + Vec2::new(20.0, 0.0),
+                            Align2::LEFT_CENTER,
+                            name,
+                            font,
+                            if sel { TEXT } else { MUTED },
+                        );
                         if resp.clicked() {
                             self.view = v;
                             if v == View::Device && self.dev.is_none() && self.dev_rx.is_none() {
@@ -686,26 +892,40 @@ impl eframe::App for App {
                 }
             });
 
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(36, 26))).show(ui, |ui| {
-            match self.view {
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(BG)
+                    .inner_margin(egui::Margin::symmetric(36, 26)),
+            )
+            .show(ui, |ui| match self.view {
                 View::Macros => self.macros_view(ui, accent, &mut captured, &mut changed),
                 View::Appearance => {
-                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.appearance_view(ui, &ctx, accent));
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.appearance_view(ui, &ctx, accent));
                 }
                 View::Devices => {
-                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.devices_view(ui, accent, &mut changed));
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.devices_view(ui, accent, &mut changed));
                 }
                 View::Device => {
-                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.device_view(ui, accent));
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.device_view(ui, accent));
                 }
                 View::Daemon => {
-                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.daemon_view(ui, accent));
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.daemon_view(ui, accent));
                 }
                 View::About => {
-                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.about_view(ui, accent));
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.about_view(ui, accent));
                 }
-            }
-        });
+            });
 
         if self.recording.is_some() {
             ctx.request_repaint();
@@ -721,7 +941,13 @@ impl App {
         let name = config::unique_name(&self.cfg.macros, "Neues Makro");
         self.cfg.macros.insert(
             name.clone(),
-            Macro { mode: Mode::Once, steps: vec![Step { key: Some(String::new()), ..Default::default() }] },
+            Macro {
+                mode: Mode::Once,
+                steps: vec![Step {
+                    key: Some(String::new()),
+                    ..Default::default()
+                }],
+            },
         );
         self.selected = Some(name);
         self.recording = None;
@@ -733,7 +959,12 @@ impl App {
             ui.add_space(4.0);
             ui.label(RichText::new("Kein Makro gewählt").font(semibold(28.0)));
             ui.add_space(12.0);
-            ui.label(RichText::new("Wähle links ein Makro oder lege ein neues an. Makros müssen keiner Taste zugewiesen sein.").color(MUTED));
+            ui.label(
+                RichText::new(
+                    "Wähle links ein Makro oder lege ein neues an. Makros müssen keiner Taste zugewiesen sein.",
+                )
+                .color(MUTED),
+            );
             ui.add_space(10.0);
             if primary_button(ui, "+ Neues Makro", accent).clicked() {
                 self.new_macro();
@@ -749,12 +980,23 @@ impl App {
         ui.add_space(4.0);
         let (mut delete, mut duplicate) = (false, false);
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.rename_buf).font(semibold(28.0)).desired_width(420.0).hint_text("Name des Makros"));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.rename_buf)
+                    .font(semibold(28.0))
+                    .desired_width(420.0)
+                    .hint_text("Name des Makros"),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(egui::Button::new(RichText::new("Löschen").color(MUTED))).clicked() {
+                if ui
+                    .add(egui::Button::new(RichText::new("Löschen").color(MUTED)))
+                    .clicked()
+                {
                     delete = true;
                 }
-                if ui.add(egui::Button::new(RichText::new("Duplizieren").color(MUTED))).clicked() {
+                if ui
+                    .add(egui::Button::new(RichText::new("Duplizieren").color(MUTED)))
+                    .clicked()
+                {
                     duplicate = true;
                 }
             });
@@ -802,13 +1044,24 @@ impl App {
                     ui.painter().rect_filled(rect, 3.0, accent);
                     (on_accent(accent), "Klick hebt die Zuweisung auf".to_string())
                 } else {
-                    ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, if resp.hovered() { MUTED } else { FIELD_LINE }), egui::StrokeKind::Inside);
+                    ui.painter().rect_stroke(
+                        rect,
+                        3.0,
+                        Stroke::new(1.0, if resp.hovered() { MUTED } else { FIELD_LINE }),
+                        egui::StrokeKind::Inside,
+                    );
                     match &owner {
                         Some(o) => (MUTED, format!("Belegt mit „{o}“ – Klick übernimmt die Taste")),
                         None => (TEXT, "Frei – Klick weist diese Taste zu".to_string()),
                     }
                 };
-                ui.painter().text(rect.center(), Align2::CENTER_CENTER, &label, FontId::monospace(13.0), fg);
+                ui.painter().text(
+                    rect.center(),
+                    Align2::CENTER_CENTER,
+                    &label,
+                    FontId::monospace(13.0),
+                    fg,
+                );
                 if resp.on_hover_text(tip).clicked() {
                     let dev = self.device.clone();
                     if mine {
@@ -817,7 +1070,11 @@ impl App {
                         }
                         self.cfg.bindings.retain(|_, b| !b.is_empty());
                     } else {
-                        self.cfg.bindings.entry(dev).or_default().insert(key.clone(), name.clone());
+                        self.cfg
+                            .bindings
+                            .entry(dev)
+                            .or_default()
+                            .insert(key.clone(), name.clone());
                     }
                     *changed = true;
                 }
@@ -827,11 +1084,19 @@ impl App {
             for (alias, b) in &self.cfg.bindings {
                 for (btn, n) in b {
                     if n == &name {
-                        used.push(if self.cfg.devices.len() > 1 { format!("{alias}: {}", short_name(btn)) } else { short_name(btn).to_string() });
+                        used.push(if self.cfg.devices.len() > 1 {
+                            format!("{alias}: {}", short_name(btn))
+                        } else {
+                            short_name(btn).to_string()
+                        });
                     }
                 }
             }
-            let hint = if used.is_empty() { "Keiner Taste zugewiesen, nur gespeichert".to_string() } else { format!("Läuft auf {}", used.join(", ")) };
+            let hint = if used.is_empty() {
+                "Keiner Taste zugewiesen, nur gespeichert".to_string()
+            } else {
+                format!("Läuft auf {}", used.join(", "))
+            };
             ui.label(RichText::new(hint).color(MUTED));
         });
         ui.add_space(14.0);
@@ -839,14 +1104,24 @@ impl App {
             // Modus als Reiter mit Unterstrich
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 28.0;
-                for (mode, label) in [(Mode::Once, "EINMAL"), (Mode::WhileHeld, "GEHALTEN"), (Mode::Toggle, "UMSCHALTER")] {
+                for (mode, label) in [
+                    (Mode::Once, "EINMAL"),
+                    (Mode::WhileHeld, "GEHALTEN"),
+                    (Mode::Toggle, "UMSCHALTER"),
+                ] {
                     let sel = m.mode == mode;
-                    let text = RichText::new(label).monospace().size(13.0).color(if sel { TEXT } else { MUTED });
+                    let text = RichText::new(label)
+                        .monospace()
+                        .size(13.0)
+                        .color(if sel { TEXT } else { MUTED });
                     let text = if sel { text.strong() } else { text };
                     let r = ui.add(egui::Label::new(text).sense(Sense::click()));
                     if sel {
                         let y = r.rect.bottom() + 6.0;
-                        ui.painter().line_segment([egui::pos2(r.rect.left(), y), egui::pos2(r.rect.right(), y)], Stroke::new(2.0, accent));
+                        ui.painter().line_segment(
+                            [egui::pos2(r.rect.left(), y), egui::pos2(r.rect.right(), y)],
+                            Stroke::new(2.0, accent),
+                        );
                     }
                     if r.clicked() && !sel {
                         m.mode = mode;
@@ -903,9 +1178,11 @@ impl App {
                 let c = parse_hex(hex).unwrap();
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
                 ui.painter().rect_filled(rect, 3.0, c);
-                ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, FIELD_LINE), egui::StrokeKind::Inside);
+                ui.painter()
+                    .rect_stroke(rect, 3.0, Stroke::new(1.0, FIELD_LINE), egui::StrokeKind::Inside);
                 if self.ui_cfg.accent.eq_ignore_ascii_case(hex) {
-                    ui.painter().rect_stroke(rect.expand(3.0), 3.0, Stroke::new(2.0, TEXT), egui::StrokeKind::Outside);
+                    ui.painter()
+                        .rect_stroke(rect.expand(3.0), 3.0, Stroke::new(2.0, TEXT), egui::StrokeKind::Outside);
                 }
                 if resp.on_hover_text(name).clicked() {
                     self.set_accent(ctx, hex);
@@ -915,7 +1192,12 @@ impl App {
         ui.add_space(14.0);
         ui.horizontal(|ui| {
             label_caps(ui, "Eigener Wert");
-            let r = ui.add(egui::TextEdit::singleline(&mut self.hex_input).font(FontId::monospace(14.0)).desired_width(90.0).char_limit(7));
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut self.hex_input)
+                    .font(FontId::monospace(14.0))
+                    .desired_width(90.0)
+                    .char_limit(7),
+            );
             if r.changed() {
                 let v = self.hex_input.clone();
                 if parse_hex(&v).is_some() {
@@ -923,7 +1205,10 @@ impl App {
                     self.hex_input = v;
                 }
             }
-            if ui.button(RichText::new("Zurücksetzen auf Cyan").monospace().size(12.0)).clicked() {
+            if ui
+                .button(RichText::new("Zurücksetzen auf Cyan").monospace().size(12.0))
+                .clicked()
+            {
                 self.set_accent(ctx, DEFAULT_ACCENT);
             }
         });
@@ -936,7 +1221,9 @@ impl App {
         ui.horizontal(|ui| {
             for (name, s) in SCALES {
                 let sel = (self.ui_cfg.scale - s).abs() < 0.01;
-                let text = RichText::new(name).monospace().color(if sel { on_accent(accent) } else { TEXT });
+                let text = RichText::new(name)
+                    .monospace()
+                    .color(if sel { on_accent(accent) } else { TEXT });
                 let mut b = egui::Button::new(text);
                 if sel {
                     b = b.fill(accent).stroke(Stroke::NONE);
@@ -955,24 +1242,43 @@ impl App {
         ui.add_space(16.0);
         label_caps(ui, "Vorschau");
         ui.add_space(10.0);
-        egui::Frame::new().fill(SURFACE).stroke(Stroke::new(1.0, LINE)).corner_radius(4.0).inner_margin(18.0).show(ui, |ui| {
-            ui.set_max_width(620.0);
-            ui.horizontal(|ui| {
-                let (kb, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
-                ui.painter().rect_filled(kb, 3.0, accent);
-                ui.painter().text(kb.center(), Align2::CENTER_CENTER, "G2", FontId::monospace(12.0), on_accent(accent));
-                ui.vertical(|ui| {
-                    ui.label(RichText::new("Autoklicker").font(semibold(15.0)));
-                    ui.label(RichText::new("gehalten · 3 Schritte").monospace().size(12.0).color(accent));
+        egui::Frame::new()
+            .fill(SURFACE)
+            .stroke(Stroke::new(1.0, LINE))
+            .corner_radius(4.0)
+            .inner_margin(18.0)
+            .show(ui, |ui| {
+                ui.set_max_width(620.0);
+                ui.horizontal(|ui| {
+                    let (kb, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
+                    ui.painter().rect_filled(kb, 3.0, accent);
+                    ui.painter().text(
+                        kb.center(),
+                        Align2::CENTER_CENTER,
+                        "G2",
+                        FontId::monospace(12.0),
+                        on_accent(accent),
+                    );
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Autoklicker").font(semibold(15.0)));
+                        ui.label(
+                            RichText::new("gehalten · 3 Schritte")
+                                .monospace()
+                                .size(12.0)
+                                .color(accent),
+                        );
+                    });
+                });
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    primary_button(ui, "Speichern", accent);
+                    ui.add(
+                        egui::Button::new(RichText::new("AUFNEHMEN").monospace().size(12.0).color(accent))
+                            .stroke(Stroke::new(1.0, accent_line(accent))),
+                    );
+                    ui.label(RichText::new("+ TASTE").monospace().size(12.0).color(accent));
                 });
             });
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                primary_button(ui, "Speichern", accent);
-                ui.add(egui::Button::new(RichText::new("AUFNEHMEN").monospace().size(12.0).color(accent)).stroke(Stroke::new(1.0, accent_line(accent))));
-                ui.label(RichText::new("+ TASTE").monospace().size(12.0).color(accent));
-            });
-        });
     }
 
     fn devices_view(&mut self, ui: &mut egui::Ui, accent: Color32, changed: &mut bool) {
@@ -989,30 +1295,60 @@ impl App {
         for alias in aliases {
             hairline(ui, LINE_SOFT);
             ui.add_space(10.0);
-            let Some(d) = self.cfg.devices.get_mut(&alias) else { continue };
+            let Some(d) = self.cfg.devices.get_mut(&alias) else {
+                continue;
+            };
             ui.horizontal(|ui| {
                 ui.label(RichText::new(&alias).font(semibold(16.0)));
-                let kind = if d.backend == config::Backend::Hidpp { "HID++ · Logitech G-Tasten" } else { "evdev · beliebiges Gerät" };
+                let kind = if d.backend == config::Backend::Hidpp {
+                    "HID++ · Logitech G-Tasten"
+                } else {
+                    "evdev · beliebiges Gerät"
+                };
                 ui.label(RichText::new(kind).monospace().size(12.0).color(MUTED));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add_enabled(!only_one, egui::Button::new(RichText::new("Entfernen").color(MUTED))).clicked() {
+                    if ui
+                        .add_enabled(!only_one, egui::Button::new(RichText::new("Entfernen").color(MUTED)))
+                        .clicked()
+                    {
                         remove = Some(alias.clone());
                     }
                 });
             });
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(Vec2::new(150.0, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.set_min_size(Vec2::new(150.0, 26.0));
-                    ui.label(RichText::new("Name enthält").color(MUTED));
-                });
-                *changed |= ui.add(egui::TextEdit::singleline(&mut d.match_name).desired_width(300.0).font(FontId::monospace(13.0))).changed();
+                ui.allocate_ui_with_layout(
+                    Vec2::new(150.0, 26.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_min_size(Vec2::new(150.0, 26.0));
+                        ui.label(RichText::new("Name enthält").color(MUTED));
+                    },
+                );
+                *changed |= ui
+                    .add(
+                        egui::TextEdit::singleline(&mut d.match_name)
+                            .desired_width(300.0)
+                            .font(FontId::monospace(13.0)),
+                    )
+                    .changed();
             });
             ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(Vec2::new(150.0, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.set_min_size(Vec2::new(150.0, 26.0));
-                    ui.label(RichText::new(if d.backend == config::Backend::Hidpp { "G-Tasten" } else { "Tasten" }).color(MUTED));
-                });
+                ui.allocate_ui_with_layout(
+                    Vec2::new(150.0, 26.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_min_size(Vec2::new(150.0, 26.0));
+                        ui.label(
+                            RichText::new(if d.backend == config::Backend::Hidpp {
+                                "G-Tasten"
+                            } else {
+                                "Tasten"
+                            })
+                            .color(MUTED),
+                        );
+                    },
+                );
                 if d.backend == config::Backend::Hidpp {
                     let mut n = d.gkeys.unwrap_or(5);
                     if ui.add(egui::DragValue::new(&mut n).range(1..=32)).changed() {
@@ -1020,10 +1356,22 @@ impl App {
                         *changed = true;
                     }
                 } else {
-                    let buf = self.dev_edit.entry(alias.clone()).or_insert_with(|| d.buttons.join(", "));
-                    let r = ui.add(egui::TextEdit::singleline(buf).desired_width(420.0).font(FontId::monospace(13.0)).hint_text("z. B. KEY_F13, BTN_SIDE"));
+                    let buf = self
+                        .dev_edit
+                        .entry(alias.clone())
+                        .or_insert_with(|| d.buttons.join(", "));
+                    let r = ui.add(
+                        egui::TextEdit::singleline(buf)
+                            .desired_width(420.0)
+                            .font(FontId::monospace(13.0))
+                            .hint_text("z. B. KEY_F13, BTN_SIDE"),
+                    );
                     if r.changed() {
-                        d.buttons = buf.split(',').map(|b| b.trim().to_uppercase()).filter(|b| !b.is_empty()).collect();
+                        d.buttons = buf
+                            .split(',')
+                            .map(|b| b.trim().to_uppercase())
+                            .filter(|b| !b.is_empty())
+                            .collect();
                         *changed = true;
                     }
                 }
@@ -1036,14 +1384,25 @@ impl App {
                         if ui.button("Abbrechen").clicked() {
                             self.learn = None;
                         }
-                    } else if ui.button(RichText::new("+ TASTE ERKENNEN").monospace().size(12.0).color(accent)).clicked() {
+                    } else if ui
+                        .button(RichText::new("+ TASTE ERKENNEN").monospace().size(12.0).color(accent))
+                        .clicked()
+                    {
                         // Fokus abgeben, damit die gedrückte Taste nicht im Textfeld oder auf dem Knopf landet
                         if let Some(id) = ui.memory(|m| m.focused()) {
                             ui.memory_mut(|m| m.surrender_focus(id));
                         }
                         let cancel = Arc::new(AtomicBool::new(false));
-                        let rx = macro_hubd::runner::capture_button(d.match_name.clone(), std::time::Duration::from_secs(10), cancel.clone());
-                        self.learn = Some(Learn { alias: alias.clone(), rx, cancel });
+                        let rx = macro_hubd::runner::capture_button(
+                            d.match_name.clone(),
+                            std::time::Duration::from_secs(10),
+                            cancel.clone(),
+                        );
+                        self.learn = Some(Learn {
+                            alias: alias.clone(),
+                            rx,
+                            cancel,
+                        });
                     }
                 });
             }
@@ -1066,9 +1425,19 @@ impl App {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             label_caps(ui, "Kurzname");
-            ui.add(egui::TextEdit::singleline(&mut self.new_alias).desired_width(130.0).font(FontId::monospace(13.0)).hint_text("numpad"));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.new_alias)
+                    .desired_width(130.0)
+                    .font(FontId::monospace(13.0))
+                    .hint_text("numpad"),
+            );
             label_caps(ui, "Name enthält");
-            ui.add(egui::TextEdit::singleline(&mut self.new_match).desired_width(260.0).font(FontId::monospace(13.0)).hint_text("Teil des Gerätenamens"));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.new_match)
+                    .desired_width(260.0)
+                    .font(FontId::monospace(13.0))
+                    .hint_text("Teil des Gerätenamens"),
+            );
         });
         let alias = self.new_alias.trim().to_string();
         let alias_ok = !alias.is_empty() && alias.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
@@ -1076,10 +1445,26 @@ impl App {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let ok = alias_ok && free && !self.new_match.trim().is_empty();
-            if ui.add_enabled(ok, egui::Button::new(RichText::new("+ HINZUFÜGEN").monospace().size(12.0).color(if ok { accent } else { MUTED }))).clicked() {
+            if ui
+                .add_enabled(
+                    ok,
+                    egui::Button::new(RichText::new("+ HINZUFÜGEN").monospace().size(12.0).color(if ok {
+                        accent
+                    } else {
+                        MUTED
+                    })),
+                )
+                .clicked()
+            {
                 self.cfg.devices.insert(
                     alias.clone(),
-                    config::DeviceCfg { backend: config::Backend::Evdev, match_name: self.new_match.trim().to_string(), title: None, gkeys: None, buttons: vec![] },
+                    config::DeviceCfg {
+                        backend: config::Backend::Evdev,
+                        match_name: self.new_match.trim().to_string(),
+                        title: None,
+                        gkeys: None,
+                        buttons: vec![],
+                    },
                 );
                 self.device = alias.clone();
                 self.new_alias.clear();
@@ -1096,14 +1481,29 @@ impl App {
         ui.add_space(18.0);
         ui.horizontal(|ui| {
             label_caps(ui, "Erkannte Eingabegeräte");
-            if ui.add(egui::Button::new(RichText::new("AKTUALISIEREN").monospace().size(12.0).color(MUTED)).stroke(Stroke::NONE).fill(Color32::TRANSPARENT)).clicked() {
+            if ui
+                .add(
+                    egui::Button::new(RichText::new("AKTUALISIEREN").monospace().size(12.0).color(MUTED))
+                        .stroke(Stroke::NONE)
+                        .fill(Color32::TRANSPARENT),
+                )
+                .clicked()
+            {
                 self.input_names = macro_hubd::runner::list_input_names();
             }
         });
         ui.add_space(6.0);
         let names = self.input_names.clone();
         for n in names {
-            if ui.add(egui::Button::new(RichText::new(&n).monospace().size(12.5)).stroke(Stroke::NONE).fill(Color32::TRANSPARENT)).on_hover_text("Klick übernimmt den Namen").clicked() {
+            if ui
+                .add(
+                    egui::Button::new(RichText::new(&n).monospace().size(12.5))
+                        .stroke(Stroke::NONE)
+                        .fill(Color32::TRANSPARENT),
+                )
+                .on_hover_text("Klick übernimmt den Namen")
+                .clicked()
+            {
                 self.new_match = n;
             }
         }
@@ -1115,7 +1515,13 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Status").font(semibold(28.0)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(self.dev_rx.is_none(), egui::Button::new(RichText::new("Aktualisieren").monospace().size(12.0))).clicked() {
+                if ui
+                    .add_enabled(
+                        self.dev_rx.is_none(),
+                        egui::Button::new(RichText::new("Aktualisieren").monospace().size(12.0)),
+                    )
+                    .clicked()
+                {
                     self.refresh_device();
                 }
             });
@@ -1138,7 +1544,9 @@ impl App {
             Some(Ok(d)) => {
                 let d = d.clone();
                 ui.set_max_width(660.0);
-                kv(ui, "Name", |ui| { ui.label(&d.name); });
+                kv(ui, "Name", |ui| {
+                    ui.label(&d.name);
+                });
                 kv(ui, "Verbindung", |ui| {
                     ui.label(if d.wired { "USB-Kabel" } else { "Funk (Empfänger)" });
                 });
@@ -1146,16 +1554,25 @@ impl App {
                     kv(ui, "Akku", |ui| {
                         let frac = ((mv as f32 - 3300.0) / 900.0).clamp(0.0, 1.0);
                         let (rect, _) = ui.allocate_exact_size(Vec2::new(120.0, 8.0), Sense::hover());
-                        ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.0, FIELD_LINE), egui::StrokeKind::Inside);
+                        ui.painter()
+                            .rect_stroke(rect, 2.0, Stroke::new(1.0, FIELD_LINE), egui::StrokeKind::Inside);
                         let fill = egui::Rect::from_min_size(rect.min, Vec2::new(rect.width() * frac, rect.height()));
-                        ui.painter().rect_filled(fill, 2.0, if mv < 3600 { WARN } else { accent });
+                        ui.painter()
+                            .rect_filled(fill, 2.0, if mv < 3600 { WARN } else { accent });
                         let charging = if flags & 0x80 != 0 { " · lädt" } else { "" };
-                        ui.label(RichText::new(format!("{:.2} V{charging}", mv as f32 / 1000.0).replace('.', ",")).monospace());
+                        ui.label(
+                            RichText::new(format!("{:.2} V{charging}", mv as f32 / 1000.0).replace('.', ","))
+                                .monospace(),
+                        );
                     });
                 }
-                kv(ui, "Protokoll", |ui| { ui.label(RichText::new(&d.protocol).monospace()); });
+                kv(ui, "Protokoll", |ui| {
+                    ui.label(RichText::new(&d.protocol).monospace());
+                });
                 if let Some(n) = d.gkeys {
-                    kv(ui, "G-Tasten", |ui| { ui.label(format!("{n} erkannt")); });
+                    kv(ui, "G-Tasten", |ui| {
+                        ui.label(format!("{n} erkannt"));
+                    });
                 }
                 kv(ui, "Schnittstelle", |ui| {
                     ui.label(RichText::new(format!("{} · Index 0x{:02x}", d.path, d.index)).monospace());
@@ -1177,7 +1594,13 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Daemon").font(semibold(28.0)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(self.daemon_rx.is_none(), egui::Button::new(RichText::new("Aktualisieren").monospace().size(12.0))).clicked() {
+                if ui
+                    .add_enabled(
+                        self.daemon_rx.is_none(),
+                        egui::Button::new(RichText::new("Aktualisieren").monospace().size(12.0)),
+                    )
+                    .clicked()
+                {
                     self.daemon_rx = Some(daemon::spawn_query());
                 }
             });
@@ -1200,34 +1623,45 @@ impl App {
                 ),
             )
         } else if let Some(pid) = st.manual_pid {
-            ("macro-hubd läuft (nicht als Dienst)".to_string(), format!("PID {pid} · wurde von Hand gestartet"))
+            (
+                "macro-hubd läuft (nicht als Dienst)".to_string(),
+                format!("PID {pid} · wurde von Hand gestartet"),
+            )
         } else if st.installed {
             ("macro-hubd gestoppt".to_string(), "Dienst ist installiert".to_string())
         } else {
-            ("Dienst nicht installiert".to_string(), "systemd-Benutzerdienst macro-hubd nicht gefunden".to_string())
+            (
+                "Dienst nicht installiert".to_string(),
+                "systemd-Benutzerdienst macro-hubd nicht gefunden".to_string(),
+            )
         };
-        egui::Frame::new().fill(SURFACE).stroke(Stroke::new(1.0, LINE)).corner_radius(4.0).inner_margin(egui::Margin::symmetric(16, 14)).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(&title).font(semibold(16.0)));
-                    ui.label(RichText::new(&sub).monospace().size(12.5).color(MUTED));
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add_enabled_ui(st.installed && !busy, |ui| {
-                        if running {
-                            if ui.button(RichText::new("Neu starten").monospace().size(12.0)).clicked() {
-                                self.daemon_rx = Some(daemon::spawn_act("restart"));
+        egui::Frame::new()
+            .fill(SURFACE)
+            .stroke(Stroke::new(1.0, LINE))
+            .corner_radius(4.0)
+            .inner_margin(egui::Margin::symmetric(16, 14))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(&title).font(semibold(16.0)));
+                        ui.label(RichText::new(&sub).monospace().size(12.5).color(MUTED));
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_enabled_ui(st.installed && !busy, |ui| {
+                            if running {
+                                if ui.button(RichText::new("Neu starten").monospace().size(12.0)).clicked() {
+                                    self.daemon_rx = Some(daemon::spawn_act("restart"));
+                                }
+                                if ui.button(RichText::new("Stopp").monospace().size(12.0)).clicked() {
+                                    self.daemon_rx = Some(daemon::spawn_act("stop"));
+                                }
+                            } else if ui.button(RichText::new("Start").monospace().size(12.0)).clicked() {
+                                self.daemon_rx = Some(daemon::spawn_act("start"));
                             }
-                            if ui.button(RichText::new("Stopp").monospace().size(12.0)).clicked() {
-                                self.daemon_rx = Some(daemon::spawn_act("stop"));
-                            }
-                        } else if ui.button(RichText::new("Start").monospace().size(12.0)).clicked() {
-                            self.daemon_rx = Some(daemon::spawn_act("start"));
-                        }
+                        });
                     });
                 });
             });
-        });
         if let Some(e) = &st.error {
             ui.add_space(8.0);
             ui.label(RichText::new(e).color(WARN));
@@ -1252,7 +1686,11 @@ impl App {
             ui.vertical(|ui| {
                 ui.add_space(8.0);
                 ui.label("Beim Anmelden starten");
-                ui.label(RichText::new("Als systemd-Benutzerdienst, ohne Terminal").color(MUTED).size(13.0));
+                ui.label(
+                    RichText::new("Als systemd-Benutzerdienst, ohne Terminal")
+                        .color(MUTED)
+                        .size(13.0),
+                );
                 ui.add_space(8.0);
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1267,15 +1705,25 @@ impl App {
         ui.add_space(22.0);
         ui.label(RichText::new("Protokoll").font(semibold(16.0)));
         ui.add_space(8.0);
-        egui::Frame::new().fill(SURFACE).stroke(Stroke::new(1.0, LINE)).corner_radius(4.0).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            if st.log.is_empty() {
-                ui.label(RichText::new("Noch keine Einträge.").color(MUTED));
-            }
-            for line in &st.log {
-                ui.label(RichText::new(line).monospace().size(12.0).color(Color32::from_rgb(0xc9, 0xc9, 0xcf)));
-            }
-        });
+        egui::Frame::new()
+            .fill(SURFACE)
+            .stroke(Stroke::new(1.0, LINE))
+            .corner_radius(4.0)
+            .inner_margin(egui::Margin::symmetric(14, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                if st.log.is_empty() {
+                    ui.label(RichText::new("Noch keine Einträge.").color(MUTED));
+                }
+                for line in &st.log {
+                    ui.label(
+                        RichText::new(line)
+                            .monospace()
+                            .size(12.0)
+                            .color(Color32::from_rgb(0xc9, 0xc9, 0xcf)),
+                    );
+                }
+            });
     }
 
     fn about_view(&mut self, ui: &mut egui::Ui, accent: Color32) {
@@ -1285,20 +1733,34 @@ impl App {
         ui.add_space(18.0);
         ui.set_max_width(700.0);
         let cfg = macro_hubd::config::config_path();
-        kv(ui, "Version", |ui| { ui.label(RichText::new(env!("CARGO_PKG_VERSION")).monospace()); });
-        kv(ui, "Konfiguration", |ui| { ui.label(RichText::new(cfg.display().to_string()).monospace()); });
-        kv(ui, "Darstellung", |ui| { ui.label(RichText::new(cfg.with_file_name("ui.toml").display().to_string()).monospace()); });
+        kv(ui, "Version", |ui| {
+            ui.label(RichText::new(env!("CARGO_PKG_VERSION")).monospace());
+        });
+        kv(ui, "Konfiguration", |ui| {
+            ui.label(RichText::new(cfg.display().to_string()).monospace());
+        });
+        kv(ui, "Darstellung", |ui| {
+            ui.label(RichText::new(cfg.with_file_name("ui.toml").display().to_string()).monospace());
+        });
         kv(ui, "Quellcode", |ui| {
             ui.add(egui::Hyperlink::from_label_and_url(
-                RichText::new("github.com/xDrStrike/G915-macro-hub").monospace().color(accent),
+                RichText::new("github.com/xDrStrike/G915-macro-hub")
+                    .monospace()
+                    .color(accent),
                 "https://github.com/xDrStrike/G915-macro-hub",
             ));
         });
         hairline(ui, LINE_SOFT);
         ui.add_space(14.0);
-        ui.label(RichText::new("Makros für Tastaturen und Mäuse. Inoffizielles Werkzeug, nicht mit Logitech verbunden.").color(MUTED));
+        ui.label(
+            RichText::new("Makros für Tastaturen und Mäuse. Inoffizielles Werkzeug, nicht mit Logitech verbunden.")
+                .color(MUTED),
+        );
         ui.add_space(14.0);
-        if ui.button(RichText::new("Konfigurationsordner öffnen").monospace().size(12.0)).clicked() {
+        if ui
+            .button(RichText::new("Konfigurationsordner öffnen").monospace().size(12.0))
+            .clicked()
+        {
             if let Some(dir) = cfg.parent() {
                 let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
             }
@@ -1316,7 +1778,11 @@ fn toggle(ui: &mut egui::Ui, on: bool, accent: Color32) -> egui::Response {
     } else {
         p.rect_stroke(rect, 3.0, Stroke::new(1.0, FIELD_LINE), egui::StrokeKind::Inside);
     }
-    let x = if on { rect.right() - 11.0 - 3.0 } else { rect.left() + 3.0 + 8.0 };
+    let x = if on {
+        rect.right() - 11.0 - 3.0
+    } else {
+        rect.left() + 3.0 + 8.0
+    };
     let knob = egui::Rect::from_center_size(egui::pos2(x - 0.0, rect.center().y), Vec2::splat(16.0));
     p.rect_filled(knob, 2.0, if on { on_accent(accent) } else { MUTED });
     resp

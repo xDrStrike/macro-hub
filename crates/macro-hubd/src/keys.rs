@@ -46,7 +46,9 @@ pub fn parse_button(s: &str) -> Result<KeyCode, String> {
 pub fn key_from_name(name: &str) -> Result<KeyCode, String> {
     let up = name.trim().to_uppercase();
     if !(up.starts_with("KEY_") || up.starts_with("BTN_")) {
-        return Err(format!("ungültiger Tastenname '{name}' (erwartet z. B. KEY_F13 oder BTN_SIDE)"));
+        return Err(format!(
+            "ungültiger Tastenname '{name}' (erwartet z. B. KEY_F13 oder BTN_SIDE)"
+        ));
     }
     KeyCode::from_str(&up).map_err(|_| format!("unbekannte Taste '{name}'"))
 }

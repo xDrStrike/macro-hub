@@ -1,6 +1,6 @@
 use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle};
-use std::sync::Arc;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use std::{fs, path::PathBuf};
 
 pub const BG: Color32 = Color32::from_rgb(0x0b, 0x0b, 0x0c);
@@ -39,7 +39,10 @@ pub const SCALES: [(&str, f32); 3] = [("100 %", 1.0), ("120 %", 1.2), ("140 %", 
 
 impl Default for UiConfig {
     fn default() -> Self {
-        Self { accent: DEFAULT_ACCENT.into(), scale: default_scale() }
+        Self {
+            accent: DEFAULT_ACCENT.into(),
+            scale: default_scale(),
+        }
     }
 }
 
@@ -49,7 +52,10 @@ fn path() -> PathBuf {
 
 impl UiConfig {
     pub fn load() -> Self {
-        fs::read_to_string(path()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
+        fs::read_to_string(path())
+            .ok()
+            .and_then(|t| toml::from_str(&t).ok())
+            .unwrap_or_default()
     }
     pub fn save(&self) -> Result<(), String> {
         let p = path();
@@ -75,10 +81,18 @@ pub fn parse_hex(s: &str) -> Option<Color32> {
 pub fn on_accent(c: Color32) -> Color32 {
     let lin = |v: u8| {
         let v = v as f32 / 255.0;
-        if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        if v <= 0.03928 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
     };
     let lum = 0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b());
-    if lum > 0.35 { Color32::from_rgb(0x04, 0x14, 0x1a) } else { Color32::WHITE }
+    if lum > 0.35 {
+        Color32::from_rgb(0x04, 0x14, 0x1a)
+    } else {
+        Color32::WHITE
+    }
 }
 
 /// Akzent 32 % auf BG gemischt (für feine Umrandungen).
@@ -101,12 +115,34 @@ pub fn install_fonts(ctx: &egui::Context) {
     let add = |f: &mut FontDefinitions, name: &str, bytes: &'static [u8]| {
         f.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
     };
-    add(&mut f, "plex-sans", include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"));
-    add(&mut f, "plex-sans-semibold", include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"));
-    add(&mut f, "plex-mono", include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf"));
-    add(&mut f, "plex-mono-medium", include_bytes!("../assets/fonts/IBMPlexMono-Medium.ttf"));
-    f.families.entry(FontFamily::Proportional).or_default().insert(0, "plex-sans".into());
-    f.families.entry(FontFamily::Monospace).or_default().insert(0, "plex-mono".into());
+    add(
+        &mut f,
+        "plex-sans",
+        include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"),
+    );
+    add(
+        &mut f,
+        "plex-sans-semibold",
+        include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"),
+    );
+    add(
+        &mut f,
+        "plex-mono",
+        include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf"),
+    );
+    add(
+        &mut f,
+        "plex-mono-medium",
+        include_bytes!("../assets/fonts/IBMPlexMono-Medium.ttf"),
+    );
+    f.families
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .insert(0, "plex-sans".into());
+    f.families
+        .entry(FontFamily::Monospace)
+        .or_default()
+        .insert(0, "plex-mono".into());
     // Standardschriften bleiben als Fallback (Pfeile, Sonderzeichen)
     let fallback_prop = f.families[&FontFamily::Proportional].clone();
     let fallback_mono = f.families[&FontFamily::Monospace].clone();
@@ -123,7 +159,10 @@ pub fn apply(ctx: &egui::Context, accent: Color32, scale: f32) {
     ctx.set_zoom_factor(scale);
     ctx.global_style_mut(|s| {
         s.text_styles = [
-            (TextStyle::Heading, FontId::new(26.0, FontFamily::Name("semibold".into()))),
+            (
+                TextStyle::Heading,
+                FontId::new(26.0, FontFamily::Name("semibold".into())),
+            ),
             (TextStyle::Body, FontId::proportional(14.5)),
             (TextStyle::Button, FontId::proportional(14.5)),
             (TextStyle::Small, FontId::proportional(12.0)),
@@ -146,7 +185,12 @@ pub fn apply(ctx: &egui::Context, accent: Color32, scale: f32) {
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
     v.widgets.noninteractive.corner_radius = r;
-    for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+    for w in [
+        &mut v.widgets.inactive,
+        &mut v.widgets.hovered,
+        &mut v.widgets.active,
+        &mut v.widgets.open,
+    ] {
         w.corner_radius = r;
         w.fg_stroke = Stroke::new(1.0, TEXT);
     }

@@ -3,8 +3,8 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
-use std::time::{Duration, Instant};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 pub const LOGITECH_VID: u16 = 0x046d;
 pub const REPORT_SHORT: u8 = 0x10; // 7 Bytes
@@ -25,11 +25,15 @@ pub fn hidpp_nodes() -> io::Result<Vec<Node>> {
         let entry = entry?;
         let dev = entry.path().join("device");
         let uevent = fs::read_to_string(dev.join("uevent")).unwrap_or_default();
-        let Some(id) = uevent.lines().find_map(|l| l.strip_prefix("HID_ID=")) else { continue };
+        let Some(id) = uevent.lines().find_map(|l| l.strip_prefix("HID_ID=")) else {
+            continue;
+        };
         let mut parts = id.split(':');
         let (_bus, vid, pid) = (parts.next(), parts.next(), parts.next());
         let (Some(vid), Some(pid)) = (vid, pid) else { continue };
-        let (Ok(vid), Ok(pid)) = (u32::from_str_radix(vid, 16), u32::from_str_radix(pid, 16)) else { continue };
+        let (Ok(vid), Ok(pid)) = (u32::from_str_radix(vid, 16), u32::from_str_radix(pid, 16)) else {
+            continue;
+        };
         if vid != LOGITECH_VID as u32 {
             continue;
         }
@@ -37,7 +41,10 @@ pub fn hidpp_nodes() -> io::Result<Vec<Node>> {
         let vendor_page = desc.windows(3).any(|w| w == [0x06, 0x00, 0xff]);
         let has_id10 = desc.windows(2).any(|w| w == [0x85, 0x10]);
         if vendor_page && has_id10 {
-            out.push(Node { path: PathBuf::from("/dev").join(entry.file_name()), pid: pid as u16 });
+            out.push(Node {
+                path: PathBuf::from("/dev").join(entry.file_name()),
+                pid: pid as u16,
+            });
         }
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
@@ -50,9 +57,15 @@ pub fn find_device_by_name(name_part: &str) -> io::Result<Device> {
     let mut nodes = hidpp_nodes()?;
     nodes.sort_by_key(|n| n.pid != 0xc33e); // Kabelgeräte zuerst
     for node in nodes {
-        let indices: Vec<u8> = if node.pid == 0xc33e { vec![0xff] } else { (1..=6).collect() };
+        let indices: Vec<u8> = if node.pid == 0xc33e {
+            vec![0xff]
+        } else {
+            (1..=6).collect()
+        };
         for idx in indices {
-            let Ok(mut dev) = Device::open(&node.path, idx) else { continue };
+            let Ok(mut dev) = Device::open(&node.path, idx) else {
+                continue;
+            };
             dev.timeout = Duration::from_millis(300);
             if let Ok(name) = dev.device_name() {
                 if name.to_lowercase().contains(&name_part.to_lowercase()) {
@@ -62,7 +75,10 @@ pub fn find_device_by_name(name_part: &str) -> io::Result<Device> {
             }
         }
     }
-    Err(io::Error::new(io::ErrorKind::NotFound, format!("kein Gerät mit Namen '{name_part}' gefunden")))
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        format!("kein Gerät mit Namen '{name_part}' gefunden"),
+    ))
 }
 
 pub struct Device {
@@ -76,11 +92,21 @@ pub struct Device {
 impl Device {
     pub fn open(path: &PathBuf, device_index: u8) -> io::Result<Self> {
         let file = OpenOptions::new().read(true).write(true).open(path)?;
-        Ok(Self { file, index: device_index, path: path.clone(), timeout: Duration::from_millis(1500) })
+        Ok(Self {
+            file,
+            index: device_index,
+            path: path.clone(),
+            timeout: Duration::from_millis(1500),
+        })
     }
 
     pub fn try_clone(&self) -> io::Result<Self> {
-        Ok(Self { file: self.file.try_clone()?, index: self.index, path: self.path.clone(), timeout: self.timeout })
+        Ok(Self {
+            file: self.file.try_clone()?,
+            index: self.index,
+            path: self.path.clone(),
+            timeout: self.timeout,
+        })
     }
 
     /// Sendet eine Feature-Funktion ohne auf eine Antwort zu warten.
@@ -119,11 +145,17 @@ impl Device {
             }
             if buf[2] == 0xFF && buf.len() > 5 {
                 // HID++-2.0-Fehlerantwort
-                return Err(io::Error::new(io::ErrorKind::Other, format!("HID++ Fehlercode 0x{:02x}", buf[5])));
+                return Err(io::Error::new(
+                    io::ErrorKind::Other,
+                    format!("HID++ Fehlercode 0x{:02x}", buf[5]),
+                ));
             }
             if buf[2] == 0x8F {
                 // HID++-1.0-Fehlerantwort (z. B. ungültiger Geräte-Index am Empfänger)
-                return Err(io::Error::new(io::ErrorKind::NotFound, "Gerät am Index nicht erreichbar"));
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "Gerät am Index nicht erreichbar",
+                ));
             }
             if buf[2] == feature_index && buf[3] == ((function << 4) | SW_ID) {
                 return Ok(buf[4..].to_vec());
@@ -134,7 +166,11 @@ impl Device {
 
     /// Liest einen Report, wartet höchstens `timeout`. `None` bei Timeout.
     pub fn read_timeout(&mut self, timeout: Duration) -> io::Result<Option<Vec<u8>>> {
-        let mut pfd = libc::pollfd { fd: self.file.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        let mut pfd = libc::pollfd {
+            fd: self.file.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
         let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
         let r = unsafe { libc::poll(&mut pfd, 1, ms) };
         if r < 0 {
@@ -150,12 +186,16 @@ impl Device {
 
     /// Gerätename über Feature 0x0005 (DEVICE_NAME).
     pub fn device_name(&mut self) -> io::Result<String> {
-        let idx = self.feature_index(0x0005)?.ok_or_else(|| io::Error::other("kein DEVICE_NAME"))?;
+        let idx = self
+            .feature_index(0x0005)?
+            .ok_or_else(|| io::Error::other("kein DEVICE_NAME"))?;
         let len = self.call(idx, 0, &[])?[0] as usize;
         let mut name = Vec::new();
         while name.len() < len {
             let chunk = self.call(idx, 1, &[name.len() as u8])?;
-            if chunk.is_empty() { break; }
+            if chunk.is_empty() {
+                break;
+            }
             name.extend(chunk.iter().take(len - name.len()).copied());
         }
         name.retain(|b| *b != 0);

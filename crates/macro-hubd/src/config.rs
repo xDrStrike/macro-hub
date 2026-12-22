@@ -74,13 +74,21 @@ pub struct DeviceCfg {
 
 impl DeviceCfg {
     pub fn default_g915() -> Self {
-        Self { backend: Backend::Hidpp, match_name: "G915".into(), title: None, gkeys: Some(5), buttons: vec![] }
+        Self {
+            backend: Backend::Hidpp,
+            match_name: "G915".into(),
+            title: None,
+            gkeys: Some(5),
+            buttons: vec![],
+        }
     }
 
     /// Tasten, die in der GUI für dieses Gerät angeboten werden.
     pub fn button_names(&self) -> Vec<String> {
         match self.backend {
-            Backend::Hidpp => (1..=self.gkeys.unwrap_or(5).clamp(1, 32)).map(|n| format!("G{n}")).collect(),
+            Backend::Hidpp => (1..=self.gkeys.unwrap_or(5).clamp(1, 32))
+                .map(|n| format!("G{n}"))
+                .collect(),
             Backend::Evdev => self.buttons.clone(),
         }
     }
@@ -134,7 +142,10 @@ pub fn unique_name(macros: &BTreeMap<String, Macro>, base: &str) -> String {
     if !macros.contains_key(base) {
         return base.to_string();
     }
-    (2..).map(|n| format!("{base} {n}")).find(|n| !macros.contains_key(n)).unwrap()
+    (2..)
+        .map(|n| format!("{base} {n}"))
+        .find(|n| !macros.contains_key(n))
+        .unwrap()
 }
 
 pub fn config_path() -> PathBuf {
@@ -186,7 +197,11 @@ pub fn load() -> Result<Config, String> {
 /// Liest das aktuelle und das alte Format. Alte `[keys]` landen bei Gerät `g915`.
 pub fn parse(text: &str) -> Result<Config, String> {
     let raw: Raw = toml::from_str(text).map_err(|e| e.to_string())?;
-    let mut cfg = Config { macros: raw.macros, devices: raw.devices, bindings: raw.bindings };
+    let mut cfg = Config {
+        macros: raw.macros,
+        devices: raw.devices,
+        bindings: raw.bindings,
+    };
     for (key, entry) in raw.keys {
         let name = match entry {
             KeyEntry::Name(n) => n,
@@ -196,7 +211,11 @@ pub fn parse(text: &str) -> Result<Config, String> {
                 name
             }
         };
-        cfg.bindings.entry("g915".into()).or_default().entry(key).or_insert(name);
+        cfg.bindings
+            .entry("g915".into())
+            .or_default()
+            .entry(key)
+            .or_insert(name);
     }
     if cfg.devices.is_empty() {
         cfg.devices.insert("g915".into(), DeviceCfg::default_g915());
@@ -224,7 +243,10 @@ pub fn validate_config(cfg: &Config) -> Result<(), String> {
         }
     }
     for (alias, binds) in &cfg.bindings {
-        let dev = cfg.devices.get(alias).ok_or_else(|| format!("Zuweisung für unbekanntes Gerät '{alias}'"))?;
+        let dev = cfg
+            .devices
+            .get(alias)
+            .ok_or_else(|| format!("Zuweisung für unbekanntes Gerät '{alias}'"))?;
         for (button, name) in binds {
             validate_button(dev.backend, button).map_err(|e| format!("Gerät '{alias}': {e}"))?;
             if !cfg.macros.contains_key(name) {
@@ -237,7 +259,9 @@ pub fn validate_config(cfg: &Config) -> Result<(), String> {
 
 fn validate_button(backend: Backend, name: &str) -> Result<(), String> {
     match backend {
-        Backend::Hidpp => gkey_bit(name).map(|_| ()).ok_or_else(|| format!("unbekannte Taste '{name}' (erlaubt: G1-G32)")),
+        Backend::Hidpp => gkey_bit(name)
+            .map(|_| ())
+            .ok_or_else(|| format!("unbekannte Taste '{name}' (erlaubt: G1-G32)")),
         Backend::Evdev => crate::keys::key_from_name(name).map(|_| ()),
     }
 }
@@ -257,9 +281,16 @@ pub fn gkey_bit(name: &str) -> Option<u32> {
 }
 
 fn validate(s: &Step) -> Result<(), String> {
-    let kinds = [s.key.is_some(), s.click.is_some(), s.delay_ms.is_some(), s.repeat.is_some()];
+    let kinds = [
+        s.key.is_some(),
+        s.click.is_some(),
+        s.delay_ms.is_some(),
+        s.repeat.is_some(),
+    ];
     if kinds.iter().filter(|b| **b).count() != 1 {
-        return Err(format!("Schritt {s:?}: genau eines von key/click/delay_ms/repeat angeben"));
+        return Err(format!(
+            "Schritt {s:?}: genau eines von key/click/delay_ms/repeat angeben"
+        ));
     }
     if let Some(k) = &s.key {
         crate::keys::parse_combo(k)?;
@@ -311,13 +342,28 @@ delay_ms = 1000
         let mut cfg = parse(LEGACY_TABLE).unwrap();
         cfg.macros.insert(
             "Ungenutzt mit Umlaut äöü".into(),
-            Macro { mode: Mode::Once, steps: vec![Step { key: Some("a".into()), ..Default::default() }] },
+            Macro {
+                mode: Mode::Once,
+                steps: vec![Step {
+                    key: Some("a".into()),
+                    ..Default::default()
+                }],
+            },
         );
         cfg.devices.insert(
             "numpad".into(),
-            DeviceCfg { backend: Backend::Evdev, match_name: "Numpad".into(), title: Some("Zahlenblock".into()), gkeys: None, buttons: vec!["KEY_F13".into(), "BTN_SIDE".into()] },
+            DeviceCfg {
+                backend: Backend::Evdev,
+                match_name: "Numpad".into(),
+                title: Some("Zahlenblock".into()),
+                gkeys: None,
+                buttons: vec!["KEY_F13".into(), "BTN_SIDE".into()],
+            },
         );
-        cfg.bindings.entry("numpad".into()).or_default().insert("KEY_F13".into(), "Makro G1".into());
+        cfg.bindings
+            .entry("numpad".into())
+            .or_default()
+            .insert("KEY_F13".into(), "Makro G1".into());
         let text = toml::to_string_pretty(&cfg).unwrap();
         let back = parse(&text).unwrap();
         assert_eq!(back.macros.len(), 2);
@@ -342,7 +388,10 @@ delay_ms = 1000
     fn button_names_are_checked_per_backend() {
         let e1 = parse("[macros.A]\nsteps = []\n[bindings.g915]\nKEY_F13 = \"A\"\n").unwrap_err();
         assert!(e1.contains("KEY_F13"), "{e1}");
-        let e2 = parse("[macros.A]\nsteps = []\n[devices.x]\nbackend = \"evdev\"\nmatch = \"x\"\n[bindings.x]\nG1 = \"A\"\n").unwrap_err();
+        let e2 = parse(
+            "[macros.A]\nsteps = []\n[devices.x]\nbackend = \"evdev\"\nmatch = \"x\"\n[bindings.x]\nG1 = \"A\"\n",
+        )
+        .unwrap_err();
         assert!(e2.contains("G1"), "{e2}");
     }
 
@@ -365,7 +414,13 @@ delay_ms = 1000
     #[test]
     fn unique_name_counts_up() {
         let mut m = BTreeMap::new();
-        m.insert("Neues Makro".to_string(), Macro { mode: Mode::Once, steps: vec![] });
+        m.insert(
+            "Neues Makro".to_string(),
+            Macro {
+                mode: Mode::Once,
+                steps: vec![],
+            },
+        );
         assert_eq!(unique_name(&m, "Neues Makro"), "Neues Makro 2");
         assert_eq!(unique_name(&m, "Anderes"), "Anderes");
     }
