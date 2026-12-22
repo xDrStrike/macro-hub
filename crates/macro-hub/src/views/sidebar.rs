@@ -51,9 +51,9 @@ impl App {
                         .unwrap_or(false);
                     for key in self.device_buttons() {
                         let assigned = self.owner(&key);
-                        let mode = assigned
-                            .as_ref()
-                            .and_then(|n| self.cfg.macros.get(n))
+                        let mode = self
+                            .cfg
+                            .bound_macro(&self.device, &key)
                             .map(|m| mode_name(m.mode).to_string())
                             .unwrap_or_default();
                         let (title, sub) = match &assigned {

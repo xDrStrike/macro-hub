@@ -77,7 +77,7 @@ impl App {
         };
         let selected = std::env::var("MACROHUB_KEY")
             .ok()
-            .and_then(|k| cfg.bindings.get("g915").and_then(|b| b.get(&format!("G{k}"))).cloned())
+            .and_then(|k| cfg.owner("g915", &format!("G{k}")).map(str::to_string))
             .or_else(|| cfg.macros.keys().next().cloned());
         let device = if cfg.devices.contains_key("g915") {
             "g915".to_string()
