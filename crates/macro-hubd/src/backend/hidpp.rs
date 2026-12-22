@@ -1,9 +1,17 @@
 //! G-Tasten über HID++.
+use super::still_configured;
 use crate::shared::Shared;
 use crate::triggers::Triggers;
-use ::hidpp::{decode_gkey_report, find_device_by_name, FEATURE_GKEY};
+use ::hidpp::{decode_gkey_report, find_device_by_name, find_wired_by_name, FEATURE_GKEY};
 use macro_hub_core::config::DeviceCfg;
-use std::{io, sync::Arc};
+use std::{
+    io,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+/// So oft wird bei Funkverbindung nachgesehen, ob die Tastatur inzwischen am Kabel hängt.
+const WIRED_CHECK: Duration = Duration::from_secs(3);
 
 pub fn session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &mut Triggers) -> io::Result<()> {
     let mut dev = find_device_by_name(&dcfg.match_name)?;
@@ -25,8 +33,23 @@ pub fn session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &m
 
     let debug = std::env::var_os("MACROHUB_DEBUG").is_some();
     let mut prev = 0u32;
+    let mut last_check = Instant::now();
     loop {
-        let r = dev.read_report()?;
+        if !still_configured(shared, alias, dcfg) {
+            dev.set_gkey_software_mode(gkey, false)?;
+            return Ok(());
+        }
+        // Beim Anstecken bleibt der Funkweg still offen: selbst nach dem Kabel sehen.
+        if dev.index != 0xff && last_check.elapsed() >= WIRED_CHECK {
+            if find_wired_by_name(&dcfg.match_name).is_some() {
+                println!("[{alias}] Kabel erkannt, wechsle von Funk auf Kabel");
+                return Ok(());
+            }
+            last_check = Instant::now();
+        }
+        let Some(r) = dev.read_timeout(Duration::from_millis(500))? else {
+            continue;
+        };
         let Some(mask) = decode_gkey_report(&r, dev.index, gkey) else {
             continue;
         };

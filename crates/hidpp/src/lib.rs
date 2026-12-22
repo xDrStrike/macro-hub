@@ -71,23 +71,36 @@ pub fn find_device_by_name(name_part: &str) -> io::Result<Device> {
     nodes.sort_by_key(|n| !n.is_wired()); // Kabelgeräte zuerst
     for node in nodes {
         let indices: Vec<u8> = if node.is_wired() { vec![0xff] } else { (1..=6).collect() };
-        for idx in indices {
-            let Ok(mut dev) = Device::open(&node.path, idx) else {
-                continue;
-            };
-            dev.timeout = Duration::from_millis(300);
-            if let Ok(name) = dev.device_name() {
-                if name.to_lowercase().contains(&name_part.to_lowercase()) {
-                    dev.timeout = Duration::from_millis(1500);
-                    return Ok(dev);
-                }
-            }
+        if let Some(dev) = indices.into_iter().find_map(|idx| open_if_named(&node, idx, name_part)) {
+            return Ok(dev);
         }
     }
     Err(io::Error::new(
         io::ErrorKind::NotFound,
         format!("kein Gerät mit Namen '{name_part}' gefunden"),
     ))
+}
+
+/// Nur per Kabel suchen, um von Funk auf Kabel zu wechseln. Der Empfänger bleibt dabei
+/// eingesteckt, ein Lesefehler tritt also nicht auf.
+pub fn find_wired_by_name(name_part: &str) -> Option<Device> {
+    let nodes = hidpp_nodes().ok()?;
+    nodes
+        .iter()
+        .filter(|n| n.is_wired())
+        .find_map(|n| open_if_named(n, 0xff, name_part))
+}
+
+/// Öffnet `node`/`index`, wenn sich dort ein Gerät mit passendem Namen meldet.
+fn open_if_named(node: &Node, index: u8, name_part: &str) -> Option<Device> {
+    let mut dev = Device::open(&node.path, index).ok()?;
+    dev.timeout = Duration::from_millis(300);
+    let name = dev.device_name().ok()?;
+    if !name.to_lowercase().contains(&name_part.to_lowercase()) {
+        return None;
+    }
+    dev.timeout = Duration::from_millis(1500);
+    Some(dev)
 }
 
 pub struct Device {

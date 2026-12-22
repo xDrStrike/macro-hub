@@ -1,4 +1,5 @@
 //! Beliebige Eingabegeräte über evdev.
+use super::still_configured;
 use crate::shared::Shared;
 use crate::triggers::Triggers;
 use macro_hub_core::config::DeviceCfg;
@@ -14,14 +15,7 @@ pub fn session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &m
             triggers.handle(shared, alias, &key_name(code), pressed);
         }
         // Gerät entfernt oder anders eingestellt: neu verbinden.
-        let current = shared
-            .cfg
-            .read()
-            .unwrap()
-            .devices
-            .get(alias)
-            .map(|d| (d.backend, d.match_name.clone()));
-        if current != Some((dcfg.backend, dcfg.match_name.clone())) {
+        if !still_configured(shared, alias, dcfg) {
             return Ok(());
         }
     }
