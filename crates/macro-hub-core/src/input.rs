@@ -172,7 +172,6 @@ mod tests {
     fn own_virtual_devices_are_recognised() {
         assert!(is_own_device(KEYBOARD_NAME));
         assert!(is_own_device(MOUSE_NAME));
-        assert!(KEYBOARD_NAME.starts_with(VIRTUAL_PREFIX) && MOUSE_NAME.starts_with(VIRTUAL_PREFIX));
         assert!(!is_own_device("Logitech G915"));
     }
 

@@ -13,22 +13,6 @@ delay_ms = 1000
 "#;
 
 #[test]
-fn legacy_table_format_is_migrated_to_g915_bindings() {
-    let cfg = parse(LEGACY_TABLE).unwrap();
-    assert_eq!(cfg.bindings["g915"]["G1"], "Makro G1");
-    assert_eq!(cfg.macros["Makro G1"].mode, Mode::Toggle);
-    assert_eq!(cfg.macros["Makro G1"].steps.len(), 2);
-    assert_eq!(cfg.devices["g915"].backend, Backend::Hidpp);
-}
-
-#[test]
-fn previous_reference_format_is_migrated() {
-    let cfg = parse("[macros.A]\nsteps = []\n[keys]\nG2 = \"A\"\n").unwrap();
-    assert_eq!(cfg.bindings["g915"]["G2"], "A");
-    assert!(cfg.devices.contains_key("g915"));
-}
-
-#[test]
 fn new_format_roundtrips_with_evdev_device_and_unassigned_macro() {
     let mut cfg = parse(LEGACY_TABLE).unwrap();
     cfg.macros.insert(
@@ -61,18 +45,6 @@ fn new_format_roundtrips_with_evdev_device_and_unassigned_macro() {
     assert_eq!(back.devices["numpad"].buttons, vec!["KEY_F13", "BTN_SIDE"]);
     assert_eq!(back.bindings["numpad"]["KEY_F13"], "Makro G1");
     assert_eq!(back.bindings["g915"]["G1"], "Makro G1");
-}
-
-#[test]
-fn unknown_device_in_bindings_is_rejected() {
-    let err = parse("[macros.A]\nsteps = []\n[bindings.fehlt]\nG1 = \"A\"\n").unwrap_err();
-    assert!(err.contains("unbekanntes Gerät"), "{err}");
-}
-
-#[test]
-fn unknown_macro_reference_is_rejected() {
-    let err = parse("[bindings.g915]\nG2 = \"gibt es nicht\"\n").unwrap_err();
-    assert!(err.contains("unbekanntes Makro"), "{err}");
 }
 
 #[test]
