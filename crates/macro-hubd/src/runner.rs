@@ -163,7 +163,7 @@ fn hidpp_session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: 
     shared.shutdown.lock().unwrap().insert(alias.to_string(), (dev.try_clone()?, gkey));
     println!("[{alias}] Verbunden: {} (Index {}), {count} G-Tasten aktiv", dev.path.display(), dev.index);
 
-    let debug = std::env::var_os("G915_DEBUG").is_some();
+    let debug = std::env::var_os("MACROHUB_DEBUG").is_some();
     let mut prev = 0u32;
     loop {
         let r = dev.read_report()?;
@@ -190,7 +190,7 @@ fn hidpp_session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: 
 }
 
 /// Alle Eingabe-Knoten, deren Name passt (ein Gerät hat oft mehrere: Tastatur, Maus, ...).
-/// Gesucht wird nur in sysfs. Eigene virtuelle Geräte ("g915-hub …") sind ausgenommen,
+/// Gesucht wird nur in sysfs. Eigene virtuelle Geräte ("macro-hub …") sind ausgenommen,
 /// damit keine Rückkopplung entsteht.
 pub fn find_input_nodes(name_part: &str) -> Vec<(PathBuf, String)> {
     let needle = name_part.trim().to_lowercase();
@@ -206,7 +206,7 @@ pub fn find_input_nodes(name_part: &str) -> Vec<(PathBuf, String)> {
             let name = fs::read_to_string(e.path().join("device/name")).ok()?.trim().to_string();
             Some((PathBuf::from("/dev/input").join(e.file_name()), name))
         })
-        .filter(|(_, n)| !n.starts_with("g915-hub") && n.to_lowercase().contains(&needle))
+        .filter(|(_, n)| !n.starts_with("macro-hub") && n.to_lowercase().contains(&needle))
         .collect();
     found.sort();
     found
@@ -316,7 +316,7 @@ pub fn list_input_names() -> Vec<String> {
         .filter(|e| e.file_name().to_string_lossy().starts_with("event"))
         .filter_map(|e| fs::read_to_string(e.path().join("device/name")).ok())
         .map(|n| n.trim().to_string())
-        .filter(|n| !n.is_empty() && !n.starts_with("g915-hub"))
+        .filter(|n| !n.is_empty() && !n.starts_with("macro-hub"))
         .collect();
     names.sort();
     names.dedup();

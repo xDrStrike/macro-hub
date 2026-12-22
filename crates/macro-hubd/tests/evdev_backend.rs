@@ -1,7 +1,7 @@
-//! Braucht /dev/uinput (Gruppe `input`): `cargo test -p g915d -- --ignored`
+//! Braucht /dev/uinput (Gruppe `input`): `cargo test -p macro-hubd -- --ignored`
 //! Erzeugt ein Wegwerf-Eingabegerät und prüft, dass nur gebundene Tasten Makros auslösen.
 use evdev::{uinput::VirtualDevice, AttributeSet, EventType, KeyCode, KeyEvent};
-use g915d::{config, engine::Output, keys::key_name, runner};
+use macro_hubd::{config, engine::Output, keys::key_name, runner};
 use std::{sync::mpsc, sync::Arc, thread, time::Duration};
 
 #[test]

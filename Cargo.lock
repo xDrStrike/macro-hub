@@ -1248,29 +1248,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "g915-hub"
-version = "0.1.0"
-dependencies = [
- "eframe",
- "g915d",
- "hidpp",
- "serde",
- "toml",
-]
-
-[[package]]
-name = "g915d"
-version = "0.1.0"
-dependencies = [
- "ctrlc",
- "evdev",
- "hidpp",
- "libc",
- "serde",
- "toml",
-]
-
-[[package]]
 name = "gethostname"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1817,6 +1794,29 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "macro-hub"
+version = "0.1.0"
+dependencies = [
+ "eframe",
+ "hidpp",
+ "macro-hubd",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "macro-hubd"
+version = "0.1.0"
+dependencies = [
+ "ctrlc",
+ "evdev",
+ "hidpp",
+ "libc",
+ "serde",
+ "toml",
+]
 
 [[package]]
 name = "memchr"

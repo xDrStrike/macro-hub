@@ -1,4 +1,4 @@
-use g915d::{config, engine, runner};
+use macro_hubd::{config, engine, runner};
 use std::{
     process::exit,
     sync::Arc,
@@ -30,7 +30,7 @@ fn spawn_reloader(shared: Arc<runner::Shared>) {
     });
 }
 
-/// `g915d --check`: Konfiguration prüfen und zusammenfassen, ohne Geräte oder uinput anzufassen.
+/// `macro-hubd --check`: Konfiguration prüfen und zusammenfassen, ohne Geräte oder uinput anzufassen.
 fn check() -> ! {
     match config::load() {
         Ok(c) => {

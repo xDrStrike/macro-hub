@@ -3,8 +3,8 @@ mod device;
 mod theme;
 
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense, Stroke, Vec2};
-use g915d::config::{self, Config, Macro, Mode, Step};
-use g915d::keys::parse_combo;
+use macro_hubd::config::{self, Config, Macro, Mode, Step};
+use macro_hubd::keys::parse_combo;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::Receiver,
@@ -16,7 +16,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1120.0, 720.0])
-            .with_app_id("g915-hub")
+            .with_app_id("macro-hub")
             .with_title("Macro Hub"),
         ..Default::default()
     };
@@ -88,7 +88,7 @@ impl App {
         };
         let ui_cfg = UiConfig::load();
         // Nur zum Testen: Startansicht und Taste per Umgebungsvariable wählen.
-        let view = match std::env::var("G915_VIEW").as_deref() {
+        let view = match std::env::var("MACROHUB_VIEW").as_deref() {
             Ok("appearance") => View::Appearance,
             Ok("device") => View::Device,
             Ok("devices") => View::Devices,
@@ -96,7 +96,7 @@ impl App {
             Ok("about") => View::About,
             _ => View::Macros,
         };
-        let selected = std::env::var("G915_KEY")
+        let selected = std::env::var("MACROHUB_KEY")
             .ok()
             .and_then(|k| cfg.bindings.get("g915").and_then(|b| b.get(&format!("G{k}"))).cloned())
             .or_else(|| cfg.macros.keys().next().cloned());
@@ -111,7 +111,7 @@ impl App {
             dev_edit: Default::default(),
             new_alias: String::new(),
             new_match: String::new(),
-            input_names: g915d::runner::list_input_names(),
+            input_names: macro_hubd::runner::list_input_names(),
             learn: None,
             rename_buf: String::new(),
             rename_for: None,
@@ -676,7 +676,7 @@ impl eframe::App for App {
                                 self.refresh_device();
                             }
                             if v == View::Devices {
-                                self.input_names = g915d::runner::list_input_names();
+                                self.input_names = macro_hubd::runner::list_input_names();
                             }
                             if v == View::Daemon && self.daemon_rx.is_none() {
                                 self.daemon_rx = Some(daemon::spawn_query());
@@ -1042,7 +1042,7 @@ impl App {
                             ui.memory_mut(|m| m.surrender_focus(id));
                         }
                         let cancel = Arc::new(AtomicBool::new(false));
-                        let rx = g915d::runner::capture_button(d.match_name.clone(), std::time::Duration::from_secs(10), cancel.clone());
+                        let rx = macro_hubd::runner::capture_button(d.match_name.clone(), std::time::Duration::from_secs(10), cancel.clone());
                         self.learn = Some(Learn { alias: alias.clone(), rx, cancel });
                     }
                 });
@@ -1097,7 +1097,7 @@ impl App {
         ui.horizontal(|ui| {
             label_caps(ui, "Erkannte Eingabegeräte");
             if ui.add(egui::Button::new(RichText::new("AKTUALISIEREN").monospace().size(12.0).color(MUTED)).stroke(Stroke::NONE).fill(Color32::TRANSPARENT)).clicked() {
-                self.input_names = g915d::runner::list_input_names();
+                self.input_names = macro_hubd::runner::list_input_names();
             }
         });
         ui.add_space(6.0);
@@ -1192,7 +1192,7 @@ impl App {
         let running = st.active == "active";
         let (title, sub) = if running {
             (
-                "g915d läuft".to_string(),
+                "macro-hubd läuft".to_string(),
                 format!(
                     "{}{}",
                     st.since.as_deref().map(|s| format!("seit {s}")).unwrap_or_default(),
@@ -1200,11 +1200,11 @@ impl App {
                 ),
             )
         } else if let Some(pid) = st.manual_pid {
-            ("g915d läuft (nicht als Dienst)".to_string(), format!("PID {pid} · wurde von Hand gestartet"))
+            ("macro-hubd läuft (nicht als Dienst)".to_string(), format!("PID {pid} · wurde von Hand gestartet"))
         } else if st.installed {
-            ("g915d gestoppt".to_string(), "Dienst ist installiert".to_string())
+            ("macro-hubd gestoppt".to_string(), "Dienst ist installiert".to_string())
         } else {
-            ("Dienst nicht installiert".to_string(), "systemd-Benutzerdienst g915d nicht gefunden".to_string())
+            ("Dienst nicht installiert".to_string(), "systemd-Benutzerdienst macro-hubd nicht gefunden".to_string())
         };
         egui::Frame::new().fill(SURFACE).stroke(Stroke::new(1.0, LINE)).corner_radius(4.0).inner_margin(egui::Margin::symmetric(16, 14)).show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -1240,7 +1240,7 @@ impl App {
             egui::Frame::new().fill(SURFACE).stroke(Stroke::new(1.0, LINE)).corner_radius(4.0).inner_margin(14.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(
-                    "cargo install --path crates/g915d --root ~/.local\nmkdir -p ~/.config/systemd/user\ncp contrib/g915d.service ~/.config/systemd/user/\nsystemctl --user enable --now g915d",
+                    "cargo install --path crates/macro-hubd --root ~/.local\nmkdir -p ~/.config/systemd/user\ncp contrib/macro-hubd.service ~/.config/systemd/user/\nsystemctl --user enable --now macro-hubd",
                 ).monospace().size(13.0).color(Color32::from_rgb(0xc9, 0xc9, 0xcf)));
             });
             return;
@@ -1284,7 +1284,7 @@ impl App {
         ui.label(RichText::new("Über").font(semibold(28.0)));
         ui.add_space(18.0);
         ui.set_max_width(700.0);
-        let cfg = g915d::config::config_path();
+        let cfg = macro_hubd::config::config_path();
         kv(ui, "Version", |ui| { ui.label(RichText::new(env!("CARGO_PKG_VERSION")).monospace()); });
         kv(ui, "Konfiguration", |ui| { ui.label(RichText::new(cfg.display().to_string()).monospace()); });
         kv(ui, "Darstellung", |ui| { ui.label(RichText::new(cfg.with_file_name("ui.toml").display().to_string()).monospace()); });

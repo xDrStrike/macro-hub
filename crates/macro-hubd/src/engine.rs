@@ -18,7 +18,7 @@ pub struct Output {
 
 impl Output {
     pub fn new() -> io::Result<Mutex<Self>> {
-        Self::with_names("g915-hub keyboard", "g915-hub mouse")
+        Self::with_names("macro-hub keyboard", "macro-hub mouse")
     }
 
     pub fn with_names(kbd_name: &str, mouse_name: &str) -> io::Result<Mutex<Self>> {

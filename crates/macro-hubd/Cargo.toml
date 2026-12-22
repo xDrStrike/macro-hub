@@ -1,5 +1,5 @@
 [package]
-name = "g915d"
+name = "macro-hubd"
 version = "0.1.0"
 edition = "2021"
 description = "Macro-Hub-Daemon: Makros für Tastaturen und Mäuse"

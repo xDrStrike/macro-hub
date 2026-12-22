@@ -1,8 +1,8 @@
-//! Status und Steuerung des g915d-Daemons über `systemctl --user`.
+//! Status und Steuerung des macro-hubd-Daemons über `systemctl --user`.
 use std::process::Command;
 use std::sync::mpsc::{channel, Receiver};
 
-pub const UNIT: &str = "g915d";
+pub const UNIT: &str = "macro-hubd";
 
 #[derive(Debug, Clone, Default)]
 pub struct Status {
@@ -11,7 +11,7 @@ pub struct Status {
     pub enabled: bool,
     pub pid: Option<u32>,
     pub since: Option<String>,
-    /// g915d läuft, aber nicht als systemd-Dienst
+    /// macro-hubd läuft, aber nicht als systemd-Dienst
     pub manual_pid: Option<u32>,
     pub log: Vec<String>,
     pub error: Option<String>,
@@ -49,7 +49,7 @@ pub fn query() -> Status {
         }
     }
     if st.active != "active" {
-        if let Some((true, out)) = run("pgrep", &["-x", "g915d"]) {
+        if let Some((true, out)) = run("pgrep", &["-x", "macro-hubd"]) {
             st.manual_pid = out.lines().next().and_then(|l| l.trim().parse().ok());
         }
     }

@@ -142,7 +142,7 @@ pub fn config_path() -> PathBuf {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
         .expect("weder XDG_CONFIG_HOME noch HOME gesetzt");
-    base.join("g915-hub").join("config.toml")
+    base.join("macro-hub").join("config.toml")
 }
 
 pub const EXAMPLE: &str = r#"# Macro Hub: Makro-Bibliothek, Geräte und Tastenzuweisung

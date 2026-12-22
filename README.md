@@ -8,7 +8,7 @@ Makros für Tastaturen und Mäuse unter Linux, in Rust. Entstanden als G-Hub-Ers
 
 ## Plan
 1. G-Tasten per HID++ (Feature 0x8010) in den Software-Modus schalten und Events lesen
-2. Daemon `g915d`: Makros aus TOML per uinput ausführen (systemd-User-Service)
+2. Daemon `macro-hubd`: Makros aus TOML per uinput ausführen (systemd-User-Service)
 3. GUI zum Erstellen der Makros
 
 ## Protokoll-Notizen (G915, USB, Device-Index 0xff)
@@ -18,27 +18,27 @@ Makros für Tastaturen und Mäuse unter Linux, in Rust. Entstanden als G-Hub-Ers
 - Software-Modus beim Beenden wieder abschalten (`gkeys`-Beispiel macht das)
 - Läuft parallel zu OpenRGB ohne Konflikt
 
-## Daemon `g915d`
-Konfiguration: `~/.config/g915-hub/config.toml` (wird beim ersten Start mit Beispiel angelegt).
+## Daemon `macro-hubd`
+Konfiguration: `~/.config/macro-hub/config.toml` (wird beim ersten Start mit Beispiel angelegt).
 Makros liegen als benannte Bibliothek in `[macros."Name"]`, die Tasten verweisen darauf:
 `[keys]` mit `G1 = "Name"`. Makros ohne Zuweisung sind erlaubt. Das alte Format `[keys.G1]` wird
 beim Laden automatisch übernommen.
 Schritte: `key` (Kombi, z. B. `ctrl+shift+t`), `click` (left/right/middle/side/extra, `count`),
 `delay_ms`, `repeat` + `steps`. Modus pro Taste: `once`, `while_held`, `toggle`.
-`G915_DEBUG=1` gibt rohe G-Tasten-Reports aus.
+`MACROHUB_DEBUG=1` gibt rohe G-Tasten-Reports aus.
 Änderungen an der Datei (z. B. per GUI gespeichert) übernimmt der Daemon automatisch; bei Fehlern bleiben die alten Makros aktiv.
 
 Installation (Daemon, GUI, Dienst, Menüeintrag und Icon für den aktuellen Benutzer):
 ```
 ./contrib/install.sh
-systemctl --user restart g915d
+systemctl --user restart macro-hubd
 ```
 Danach erscheint „Macro Hub“ im Anwendungsmenü.
 Voraussetzung: Benutzer in Gruppe `input` (für /dev/hidraw* und /dev/uinput).
 
-## GUI `g915-hub`
-`cargo run -p g915-hub` – Makros bearbeiten (G1-G5), Tastenkombis aufnehmen, Speichern schreibt `config.toml`.
-Einstellungen: Darstellung (Akzentfarbe, gespeichert in `~/.config/g915-hub/ui.toml`) und Gerät
+## GUI `macro-hub`
+`cargo run -p macro-hub` – Makros bearbeiten (G1-G5), Tastenkombis aufnehmen, Speichern schreibt `config.toml`.
+Einstellungen: Darstellung (Akzentfarbe, gespeichert in `~/.config/macro-hub/ui.toml`) und Gerät
 (Verbindung, Akkuspannung, Protokoll; nur lesende HID++-Abfragen, nur auf der Geräte-Seite),
 Daemon (Status, Start/Stopp/Neustart, Autostart über `systemctl --user`, Log) und Über.
 
@@ -52,5 +52,5 @@ Makros sind von Geräten getrennt. Die Datei kennt drei Teile:
 - `[bindings.<kurzname>]` – `G1 = "Name"` bzw. `KEY_F13 = "Name"`
 
 Das evdev-Backend liest nur mit und sperrt das Gerät nicht: Die Taste wirkt zusätzlich weiter in Programmen.
-Es werden nur Geräte geöffnet, die in `devices` stehen. `g915d --check` prüft die Datei ohne Hardware.
-Tests: `cargo test --workspace`; der uinput-Test mit Wegwerf-Gerät: `cargo test -p g915d -- --ignored`.
+Es werden nur Geräte geöffnet, die in `devices` stehen. `macro-hubd --check` prüft die Datei ohne Hardware.
+Tests: `cargo test --workspace`; der uinput-Test mit Wegwerf-Gerät: `cargo test -p macro-hubd -- --ignored`.

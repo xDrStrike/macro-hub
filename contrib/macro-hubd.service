@@ -2,7 +2,7 @@
 Description=Macro Hub Daemon
 
 [Service]
-ExecStart=%h/.local/bin/g915d
+ExecStart=%h/.local/bin/macro-hubd
 Restart=on-failure
 RestartSec=3
 
