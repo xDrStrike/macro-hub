@@ -4,6 +4,7 @@ mod theme;
 
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use macro_hub_core::config::{self, Config, Macro, Mode, Step};
+use macro_hub_core::input::{capture_button, list_input_names};
 use macro_hub_core::keys::parse_combo;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -115,7 +116,7 @@ impl App {
             dev_edit: Default::default(),
             new_alias: String::new(),
             new_match: String::new(),
-            input_names: macro_hubd::runner::list_input_names(),
+            input_names: list_input_names(),
             learn: None,
             rename_buf: String::new(),
             rename_for: None,
@@ -878,7 +879,7 @@ impl eframe::App for App {
                                 self.refresh_device();
                             }
                             if v == View::Devices {
-                                self.input_names = macro_hubd::runner::list_input_names();
+                                self.input_names = list_input_names();
                             }
                             if v == View::Daemon && self.daemon_rx.is_none() {
                                 self.daemon_rx = Some(daemon::spawn_query());
@@ -1389,11 +1390,8 @@ impl App {
                             ui.memory_mut(|m| m.surrender_focus(id));
                         }
                         let cancel = Arc::new(AtomicBool::new(false));
-                        let rx = macro_hubd::runner::capture_button(
-                            d.match_name.clone(),
-                            std::time::Duration::from_secs(10),
-                            cancel.clone(),
-                        );
+                        let rx =
+                            capture_button(d.match_name.clone(), std::time::Duration::from_secs(10), cancel.clone());
                         self.learn = Some(Learn {
                             alias: alias.clone(),
                             rx,
@@ -1485,7 +1483,7 @@ impl App {
                 )
                 .clicked()
             {
-                self.input_names = macro_hubd::runner::list_input_names();
+                self.input_names = list_input_names();
             }
         });
         ui.add_space(6.0);

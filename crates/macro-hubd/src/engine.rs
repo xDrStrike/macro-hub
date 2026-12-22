@@ -1,5 +1,6 @@
 use evdev::{uinput::VirtualDevice, AttributeSet, KeyCode, KeyEvent, RelativeAxisCode};
 use macro_hub_core::config::Step;
+use macro_hub_core::input::{KEYBOARD_NAME, MOUSE_NAME};
 use macro_hub_core::keys::{parse_button, parse_combo};
 use std::{
     io,
@@ -16,7 +17,7 @@ pub struct Output {
 
 impl Output {
     pub fn new() -> io::Result<Mutex<Self>> {
-        Self::with_names("macro-hub keyboard", "macro-hub mouse")
+        Self::with_names(KEYBOARD_NAME, MOUSE_NAME)
     }
 
     pub fn with_names(kbd_name: &str, mouse_name: &str) -> io::Result<Mutex<Self>> {
