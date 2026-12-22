@@ -23,10 +23,10 @@ impl App {
         });
         kv(ui, "Quellcode", |ui| {
             ui.add(egui::Hyperlink::from_label_and_url(
-                RichText::new("github.com/xDrStrike/G915-macro-hub")
+                RichText::new("github.com/xDrStrike/macro-hub")
                     .monospace()
                     .color(accent),
-                "https://github.com/xDrStrike/G915-macro-hub",
+                "https://github.com/xDrStrike/macro-hub",
             ));
         });
         hairline(ui, LINE_SOFT);
