@@ -138,13 +138,7 @@ impl Device {
 
     /// Sendet eine Feature-Funktion und wartet auf die passende Antwort.
     pub fn call(&mut self, feature_index: u8, function: u8, params: &[u8]) -> io::Result<Vec<u8>> {
-        let mut msg = [0u8; 20];
-        msg[0] = REPORT_LONG;
-        msg[1] = self.index;
-        msg[2] = feature_index;
-        msg[3] = (function << 4) | SW_ID;
-        msg[4..4 + params.len()].copy_from_slice(params);
-        self.file.write_all(&msg)?;
+        self.send(feature_index, function, params)?;
 
         let deadline = Instant::now() + self.timeout;
         while let Some(left) = deadline.checked_duration_since(Instant::now()) {
