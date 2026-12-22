@@ -119,18 +119,10 @@ impl App {
                     fg,
                 );
                 if resp.on_hover_text(tip).clicked() {
-                    let dev = self.device.clone();
                     if mine {
-                        if let Some(b) = self.cfg.bindings.get_mut(&dev) {
-                            b.remove(&key);
-                        }
-                        self.cfg.bindings.retain(|_, b| !b.is_empty());
+                        self.cfg.unassign(&self.device, &key);
                     } else {
-                        self.cfg
-                            .bindings
-                            .entry(dev)
-                            .or_default()
-                            .insert(key.clone(), name.clone());
+                        self.cfg.assign(&self.device, &key, &name);
                     }
                     *changed = true;
                 }
