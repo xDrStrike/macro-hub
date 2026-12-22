@@ -12,7 +12,7 @@ pub fn config_path() -> PathBuf {
     base.join("macro-hub").join("config.toml")
 }
 
-pub const EXAMPLE: &str = r#"# Macro Hub: Makro-Bibliothek, Geräte und Tastenzuweisung
+pub(super) const EXAMPLE: &str = r#"# Macro Hub: Makro-Bibliothek, Geräte und Tastenzuweisung
 #
 # Schritte (steps):
 #   { key = "ctrl+shift+t" }          Tastenkombination
@@ -44,7 +44,7 @@ pub fn load() -> Result<Config, String> {
 }
 
 /// Liest `path`; fehlt die Datei, wird dort die Beispiel-Konfiguration angelegt.
-pub fn load_from(path: &Path) -> Result<Config, String> {
+fn load_from(path: &Path) -> Result<Config, String> {
     if !path.exists() {
         fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
         fs::write(path, EXAMPLE).map_err(|e| e.to_string())?;
@@ -59,7 +59,7 @@ pub fn save(cfg: &Config) -> Result<(), String> {
 }
 
 /// Prüft zuerst; bei ungültiger Konfiguration bleibt die Datei unangetastet.
-pub fn save_to(cfg: &Config, path: &Path) -> Result<(), String> {
+fn save_to(cfg: &Config, path: &Path) -> Result<(), String> {
     validate_config(cfg)?;
     fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     let text = toml::to_string_pretty(cfg).map_err(|e| e.to_string())?;

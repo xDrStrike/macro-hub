@@ -6,7 +6,7 @@ use macro_hub_core::config::{self, Backend, DeviceCfg};
 use std::{sync::Arc, thread, time::Duration};
 
 /// Wartezeit bis zum nächsten Verbindungsversuch.
-pub const RETRY: Duration = Duration::from_secs(3);
+const RETRY: Duration = Duration::from_secs(3);
 
 /// Startet für jedes konfigurierte Gerät, das noch keinen Thread hat, einen Thread.
 pub fn spawn_missing(shared: &Arc<Shared>) {

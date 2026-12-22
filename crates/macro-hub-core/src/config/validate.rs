@@ -1,6 +1,6 @@
 use super::{gkey_bit, Backend, Config, Step};
 
-pub fn validate_config(cfg: &Config) -> Result<(), String> {
+pub(super) fn validate_config(cfg: &Config) -> Result<(), String> {
     for (name, m) in &cfg.macros {
         if name.trim().is_empty() {
             return Err("Makroname darf nicht leer sein".into());

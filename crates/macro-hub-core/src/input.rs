@@ -16,7 +16,7 @@ use std::{
 };
 
 /// Namensanfang der eigenen virtuellen Geräte.
-pub const VIRTUAL_PREFIX: &str = "macro-hub";
+const VIRTUAL_PREFIX: &str = "macro-hub";
 pub const KEYBOARD_NAME: &str = "macro-hub keyboard";
 pub const MOUSE_NAME: &str = "macro-hub mouse";
 

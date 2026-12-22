@@ -1,3 +1,4 @@
+use super::store::EXAMPLE;
 use super::*;
 use std::collections::BTreeMap;
 

@@ -118,7 +118,7 @@ impl Default for Config {
 }
 
 /// Freien Namen finden: "Basis", "Basis 2", "Basis 3", ...
-pub fn unique_name(macros: &BTreeMap<String, Macro>, base: &str) -> String {
+pub(super) fn unique_name(macros: &BTreeMap<String, Macro>, base: &str) -> String {
     if !macros.contains_key(base) {
         return base.to_string();
     }
@@ -129,7 +129,7 @@ pub fn unique_name(macros: &BTreeMap<String, Macro>, base: &str) -> String {
 }
 
 /// "G1" -> Bit-Maske 1 << 0 usw. (bis G32)
-pub fn gkey_bit(name: &str) -> Option<u32> {
+pub(super) fn gkey_bit(name: &str) -> Option<u32> {
     let n: u32 = name.strip_prefix('G')?.parse().ok()?;
     (1..=32).contains(&n).then(|| 1u32 << (n - 1))
 }
