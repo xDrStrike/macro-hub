@@ -1,14 +1,9 @@
 //! Braucht /dev/uinput (Gruppe `input`): `cargo test -p macro-hubd -- --ignored`
 //! Erzeugt ein Wegwerf-Eingabegerät und prüft, dass nur gebundene Tasten Makros auslösen.
 use evdev::{uinput::VirtualDevice, AttributeSet, EventType, KeyCode, KeyEvent};
-use macro_hubd::{config, engine::Output, keys::key_name, runner};
+use macro_hub_core::config;
+use macro_hubd::{engine::Output, runner};
 use std::{sync::mpsc, sync::Arc, thread, time::Duration};
-
-#[test]
-fn key_names_match_config_spelling() {
-    assert_eq!(key_name(KeyCode::KEY_F13), "KEY_F13");
-    assert_eq!(key_name(KeyCode::BTN_SIDE), "BTN_SIDE");
-}
 
 #[test]
 #[ignore = "braucht /dev/uinput"]

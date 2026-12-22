@@ -1801,7 +1801,17 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "hidpp",
+ "macro-hub-core",
  "macro-hubd",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "macro-hub-core"
+version = "0.1.0"
+dependencies = [
+ "evdev",
  "serde",
  "toml",
 ]
@@ -1814,6 +1824,7 @@ dependencies = [
  "evdev",
  "hidpp",
  "libc",
+ "macro-hub-core",
  "serde",
  "toml",
 ]

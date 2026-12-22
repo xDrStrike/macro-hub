@@ -1,6 +1,6 @@
-use crate::config::Step;
-use crate::keys::{parse_button, parse_combo};
 use evdev::{uinput::VirtualDevice, AttributeSet, KeyCode, KeyEvent, RelativeAxisCode};
+use macro_hub_core::config::Step;
+use macro_hub_core::keys::{parse_button, parse_combo};
 use std::{
     io,
     sync::atomic::{AtomicBool, Ordering},

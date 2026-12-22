@@ -6,6 +6,7 @@ description = "GUI von Macro Hub zum Bearbeiten der Makros"
 
 [dependencies]
 eframe = "0.38.1"
+macro-hub-core = { path = "../macro-hub-core" }
 macro-hubd = { path = "../macro-hubd" }
 hidpp = { version = "0.1.0", path = "../hidpp" }
 serde = { version = "1.0.230", features = ["derive"] }

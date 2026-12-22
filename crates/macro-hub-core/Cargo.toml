@@ -1,0 +1,10 @@
+[package]
+name = "macro-hub-core"
+version = "0.1.0"
+edition = "2021"
+description = "Macro Hub: Konfiguration, Tastennamen und Eingabegeräte"
+
+[dependencies]
+evdev = "0.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"

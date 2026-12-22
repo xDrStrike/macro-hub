@@ -1,4 +1,5 @@
-use macro_hubd::{config, engine, runner};
+use macro_hub_core::config;
+use macro_hubd::{engine, runner};
 use std::{
     process::exit,
     sync::Arc,

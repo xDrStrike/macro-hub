@@ -1,9 +1,9 @@
 //! Geräte-Backends (HID++ und evdev) und die gemeinsame Auslöse-Logik für Makros.
-use crate::config::{self, Backend, Config, DeviceCfg, Macro, Mode};
 use crate::engine::{self, Output};
-use crate::keys::{key_from_name, key_name};
 use evdev::{EventType, KeyCode};
 use hidpp::{find_device_by_name, Device};
+use macro_hub_core::config::{self, Backend, Config, DeviceCfg, Macro, Mode};
+use macro_hub_core::keys::{key_from_name, key_name};
 use std::{
     collections::{HashMap, HashSet},
     fs, io,

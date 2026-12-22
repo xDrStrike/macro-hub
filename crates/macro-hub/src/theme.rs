@@ -47,7 +47,7 @@ impl Default for UiConfig {
 }
 
 fn path() -> PathBuf {
-    macro_hubd::config::config_path().with_file_name("ui.toml")
+    macro_hub_core::config::config_path().with_file_name("ui.toml")
 }
 
 impl UiConfig {

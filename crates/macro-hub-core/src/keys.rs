@@ -57,3 +57,14 @@ pub fn key_from_name(name: &str) -> Result<KeyCode, String> {
 pub fn key_name(code: KeyCode) -> String {
     format!("{code:?}")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn key_names_match_config_spelling() {
+        assert_eq!(key_name(KeyCode::KEY_F13), "KEY_F13");
+        assert_eq!(key_name(KeyCode::BTN_SIDE), "BTN_SIDE");
+    }
+}

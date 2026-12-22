@@ -3,8 +3,8 @@ mod device;
 mod theme;
 
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense, Stroke, Vec2};
-use macro_hubd::config::{self, Config, Macro, Mode, Step};
-use macro_hubd::keys::parse_combo;
+use macro_hub_core::config::{self, Config, Macro, Mode, Step};
+use macro_hub_core::keys::parse_combo;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::Receiver,
@@ -1728,7 +1728,7 @@ impl App {
         ui.label(RichText::new("Über").font(semibold(28.0)));
         ui.add_space(18.0);
         ui.set_max_width(700.0);
-        let cfg = macro_hubd::config::config_path();
+        let cfg = macro_hub_core::config::config_path();
         kv(ui, "Version", |ui| {
             ui.label(RichText::new(env!("CARGO_PKG_VERSION")).monospace());
         });
