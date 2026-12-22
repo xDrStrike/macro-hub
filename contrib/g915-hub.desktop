@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=G915 Macro Hub
-GenericName=G-Tasten-Makros
-Comment=Makros für die G-Tasten der Logitech G915
+Name=Macro Hub
+GenericName=Makro-Editor
+Comment=Makros für Tastaturen und Mäuse
 Exec=g915-hub
 Icon=g915-hub
 Terminal=false
 Categories=Settings;HardwareSettings;
-Keywords=Logitech;G915;Makro;Tastatur;G-Tasten;
+Keywords=Logitech;G915;Makro;Tastatur;Maus;G-Tasten;
 StartupWMClass=g915-hub

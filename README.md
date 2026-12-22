@@ -1,6 +1,6 @@
-# G915 Macro Hub
+# Macro Hub
 
-Schlanker G-Hub-Ersatz für Linux, nur für die Logitech G915 (G-Tasten-Makros), in Rust.
+Makros für Tastaturen und Mäuse unter Linux, in Rust. Entstanden als G-Hub-Ersatz für die G-Tasten der Logitech G915.
 
 ## Stand
 - `crates/hidpp`: minimaler HID++-2.0-Client über `/dev/hidraw` (keine externen Abhängigkeiten)
@@ -33,7 +33,7 @@ Installation (Daemon, GUI, Dienst, Menüeintrag und Icon für den aktuellen Benu
 ./contrib/install.sh
 systemctl --user restart g915d
 ```
-Danach erscheint „G915 Macro Hub“ im Anwendungsmenü.
+Danach erscheint „Macro Hub“ im Anwendungsmenü.
 Voraussetzung: Benutzer in Gruppe `input` (für /dev/hidraw* und /dev/uinput).
 
 ## GUI `g915-hub`

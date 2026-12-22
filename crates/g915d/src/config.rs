@@ -145,7 +145,7 @@ pub fn config_path() -> PathBuf {
     base.join("g915-hub").join("config.toml")
 }
 
-pub const EXAMPLE: &str = r#"# G915 Macro Hub: Makro-Bibliothek, Geräte und Tastenzuweisung
+pub const EXAMPLE: &str = r#"# Macro Hub: Makro-Bibliothek, Geräte und Tastenzuweisung
 #
 # Schritte (steps):
 #   { key = "ctrl+shift+t" }          Tastenkombination

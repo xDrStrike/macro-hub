@@ -2,7 +2,7 @@
 name = "g915d"
 version = "0.1.0"
 edition = "2021"
-description = "G-Tasten-Makro-Daemon für die Logitech G915"
+description = "Macro-Hub-Daemon: Makros für Tastaturen und Mäuse"
 
 [dependencies]
 ctrlc = { version = "3.5.4", features = ["termination"] }

@@ -1,5 +1,5 @@
 [Unit]
-Description=G915 G-Tasten-Makro-Daemon (g915-hub)
+Description=Macro Hub Daemon
 
 [Service]
 ExecStart=%h/.local/bin/g915d

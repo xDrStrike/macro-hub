@@ -17,11 +17,11 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1120.0, 720.0])
             .with_app_id("g915-hub")
-            .with_title("G915 Macro Hub"),
+            .with_title("Macro Hub"),
         ..Default::default()
     };
     eframe::run_native(
-        "G915 Macro Hub",
+        "Macro Hub",
         options,
         Box::new(|cc| {
             let app = App::new();
@@ -530,7 +530,7 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(20, 10)))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("G915 MACRO HUB").font(mono_medium(14.0)));
+                    ui.label(RichText::new("MACRO HUB").font(mono_medium(14.0)));
                     if self.view != View::Macros {
                         ui.add_space(14.0);
                         label_caps(ui, "Einstellungen");
@@ -1296,7 +1296,7 @@ impl App {
         });
         hairline(ui, LINE_SOFT);
         ui.add_space(14.0);
-        ui.label(RichText::new("Inoffizielles Werkzeug für die G-Tasten der Logitech G915. Nicht mit Logitech verbunden.").color(MUTED));
+        ui.label(RichText::new("Makros für Tastaturen und Mäuse. Inoffizielles Werkzeug, nicht mit Logitech verbunden.").color(MUTED));
         ui.add_space(14.0);
         if ui.button(RichText::new("Konfigurationsordner öffnen").monospace().size(12.0)).clicked() {
             if let Some(dir) = cfg.parent() {
