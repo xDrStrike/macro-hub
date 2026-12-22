@@ -47,6 +47,22 @@ fn set_kind(s: &mut Step, k: Kind) {
     };
 }
 
+/// Kombination aus Modifiern und dem egui-Namen der Taste.
+fn combo_from(ctrl: bool, shift: bool, alt: bool, key_name: &str) -> String {
+    let mut parts: Vec<String> = vec![];
+    if ctrl {
+        parts.push("ctrl".into());
+    }
+    if shift {
+        parts.push("shift".into());
+    }
+    if alt {
+        parts.push("alt".into());
+    }
+    parts.push(key_name.to_lowercase().replace("arrow", ""));
+    parts.join("+")
+}
+
 /// Aus den Eingabe-Events dieses Frames eine Tastenkombination bauen ("ctrl+shift+t").
 pub(crate) fn captured_combo(ctx: &egui::Context) -> Option<String> {
     ctx.input(|i| {
@@ -59,18 +75,7 @@ pub(crate) fn captured_combo(ctx: &egui::Context) -> Option<String> {
                 ..
             } = ev
             {
-                let mut parts: Vec<String> = vec![];
-                if modifiers.ctrl {
-                    parts.push("ctrl".into());
-                }
-                if modifiers.shift {
-                    parts.push("shift".into());
-                }
-                if modifiers.alt {
-                    parts.push("alt".into());
-                }
-                parts.push(key.name().to_lowercase().replace("arrow", ""));
-                return Some(parts.join("+"));
+                return Some(combo_from(modifiers.ctrl, modifiers.shift, modifiers.alt, key.name()));
             }
         }
         None
@@ -244,4 +249,16 @@ pub(crate) fn steps_editor(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn combo_is_built_in_fixed_order() {
+        assert_eq!(combo_from(true, true, false, "T"), "ctrl+shift+t");
+        assert_eq!(combo_from(false, false, true, "F4"), "alt+f4");
+        assert_eq!(combo_from(false, false, false, "ArrowUp"), "up");
+    }
 }
