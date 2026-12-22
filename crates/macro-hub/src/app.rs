@@ -124,7 +124,7 @@ impl App {
     }
 
     pub(crate) fn owner(&self, button: &str) -> Option<String> {
-        self.cfg.bindings.get(&self.device).and_then(|b| b.get(button)).cloned()
+        self.cfg.owner(&self.device, button).map(str::to_string)
     }
 
     pub(crate) fn device_title(&self, alias: &str) -> String {
