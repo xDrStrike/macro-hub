@@ -11,7 +11,8 @@ pub struct Battery {
     pub charging: bool,
 }
 
-/// Akkus aller Logitech-Geräte aus sysfs. Die Geräte selbst werden dafür nicht angefragt.
+/// Akkus aller Peripheriegeräte (jeder Hersteller), die ihn dem Kernel melden.
+/// Die Geräte selbst werden dafür nicht angefragt.
 pub fn batteries() -> Vec<Battery> {
     batteries_in(Path::new("/sys/class/power_supply"))
 }
@@ -22,11 +23,12 @@ fn batteries_in(dir: &Path) -> Vec<Battery> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with("hidpp_battery"))
+        // "Device" = Akku eines angeschlossenen Geräts, nicht des Rechners selbst
+        .filter(|e| read(&e.path(), "scope").is_ok_and(|s| s == "Device"))
         .filter_map(|e| {
             let p = e.path();
             Some(Battery {
-                name: read(&p, "model_name").ok()?,
+                name: read(&p, "model_name").unwrap_or_else(|_| e.file_name().to_string_lossy().into_owned()),
                 percent: read(&p, "capacity").ok().and_then(|s| s.parse().ok()),
                 charging: read(&p, "status").is_ok_and(|s| s == "Charging"),
             })
@@ -90,7 +92,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_only_hidpp_batteries() {
+    fn reads_only_peripheral_batteries() {
         let dir = std::env::temp_dir().join(format!("macro-hub-bat-{}", std::process::id()));
         let entry = |name: &str, files: &[(&str, &str)]| {
             fs::create_dir_all(dir.join(name)).unwrap();
@@ -98,12 +100,16 @@ mod tests {
                 fs::write(dir.join(name).join(file), text).unwrap();
             }
         };
-        entry(
-            "hidpp_battery_1",
-            &[("model_name", "Maus\n"), ("capacity", "57\n"), ("status", "Charging\n")],
-        );
-        entry("hidpp_battery_0", &[("model_name", "Board\n")]);
-        entry("BAT0", &[("model_name", "Laptop\n")]);
+        let device = ("scope", "Device\n");
+        let mouse = [
+            device,
+            ("model_name", "Maus\n"),
+            ("capacity", "57\n"),
+            ("status", "Charging\n"),
+        ];
+        entry("hidpp_battery_1", &mouse);
+        entry("pad-battery", &[device]);
+        entry("BAT0", &[("scope", "System\n"), ("model_name", "Laptop\n")]);
         let got = batteries_in(&dir);
         fs::remove_dir_all(&dir).unwrap();
         let battery = |name: &str, percent, charging| Battery {
@@ -111,9 +117,7 @@ mod tests {
             percent,
             charging,
         };
-        assert_eq!(
-            got,
-            vec![battery("Board", None, false), battery("Maus", Some(57), true)]
-        );
+        let expected = vec![battery("Maus", Some(57), true), battery("pad-battery", None, false)];
+        assert_eq!(got, expected);
     }
 }
