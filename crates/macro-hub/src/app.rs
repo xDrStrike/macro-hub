@@ -190,11 +190,9 @@ impl eframe::App for App {
                     self.learn = None;
                     match result {
                         Ok(Some(key)) => {
-                            if let Some(d) = self.cfg.devices.get_mut(&alias) {
-                                if !d.buttons.contains(&key) {
-                                    d.buttons.push(key.clone());
-                                }
-                                self.dev_edit.insert(alias, d.buttons.join(", "));
+                            if let Some(buttons) = self.cfg.add_button(&alias, &key) {
+                                let list = buttons.join(", ");
+                                self.dev_edit.insert(alias, list);
                                 self.status = format!("{key} erkannt – zum Übernehmen speichern.");
                                 changed = true;
                             }
