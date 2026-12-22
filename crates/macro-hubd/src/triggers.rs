@@ -1,46 +1,15 @@
-//! Geräte-Backends (HID++ und evdev) und die gemeinsame Auslöse-Logik für Makros.
-use crate::engine::{self, OutputSink};
-use hidpp::{decode_gkey_report, find_device_by_name, Device, FEATURE_GKEY};
-use macro_hub_core::config::{self, Backend, Config, DeviceCfg, Macro, Mode};
-use macro_hub_core::input::InputNodes;
-use macro_hub_core::keys::key_name;
+//! Gemeinsame Auslöse-Logik für Makros.
+use crate::engine;
+use crate::shared::Shared;
+use macro_hub_core::config::{Macro, Mode};
 use std::{
-    collections::{HashMap, HashSet},
-    io,
+    collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex, RwLock,
+        Arc,
     },
     thread,
-    time::Duration,
 };
-
-/// Zustand, den alle Geräte-Threads teilen.
-pub struct Shared {
-    pub cfg: RwLock<Config>,
-    pub out: Arc<Mutex<dyn OutputSink>>,
-    /// HID++-Geräte mit aktivem Software-Modus (Kurzname -> Gerät, G-Tasten-Feature-Index)
-    pub shutdown: Mutex<HashMap<String, (Device, u8)>>,
-    started: Mutex<HashSet<String>>,
-}
-
-impl Shared {
-    pub fn new(cfg: Config, out: Arc<Mutex<dyn OutputSink>>) -> Arc<Self> {
-        Arc::new(Self {
-            cfg: RwLock::new(cfg),
-            out,
-            shutdown: Mutex::new(HashMap::new()),
-            started: Mutex::new(HashSet::new()),
-        })
-    }
-
-    /// G-Tasten wieder freigeben (Software-Modus aus) – bei Beenden des Daemons.
-    pub fn release_all(&self) {
-        for (dev, gkey) in self.shutdown.lock().unwrap().iter_mut().map(|(_, v)| v) {
-            let _ = dev.set_gkey_software_mode(*gkey, false);
-        }
-    }
-}
 
 struct Running {
     mode: Mode,
@@ -117,141 +86,15 @@ impl Triggers {
     }
 }
 
-/// Startet für jedes konfigurierte Gerät, das noch keinen Thread hat, einen Thread.
-pub fn spawn_missing(shared: &Arc<Shared>) {
-    let devices: Vec<(String, DeviceCfg)> = shared
-        .cfg
-        .read()
-        .unwrap()
-        .devices
-        .iter()
-        .map(|(a, d)| (a.clone(), d.clone()))
-        .collect();
-    for (alias, d) in devices {
-        if !shared.started.lock().unwrap().insert(alias.clone()) {
-            continue;
-        }
-        let shared = shared.clone();
-        let backend = d.backend;
-        thread::spawn(move || {
-            match backend {
-                Backend::Hidpp => run_device(&alias, &shared, hidpp_session),
-                Backend::Evdev => run_device(&alias, &shared, evdev_session),
-            }
-            shared.started.lock().unwrap().remove(&alias);
-        });
-    }
-}
-
-type Session = fn(&str, &DeviceCfg, &Arc<Shared>, &mut Triggers) -> io::Result<()>;
-
-/// Verbindungsschleife eines Geräts: bei Verlust nach 3 s neu versuchen,
-/// endet, sobald das Gerät aus der Konfiguration verschwindet oder sein Backend wechselt.
-fn run_device(alias: &str, shared: &Arc<Shared>, session: Session) {
-    let mut triggers = Triggers::default();
-    let mut last_err = String::new();
-    let own_backend = shared.cfg.read().unwrap().devices.get(alias).map(|d| d.backend);
-    loop {
-        let dev = shared.cfg.read().unwrap().devices.get(alias).cloned();
-        let Some(dev) = dev.filter(|d| Some(d.backend) == own_backend) else {
-            triggers.stop_held(true);
-            return;
-        };
-        match session(alias, &dev, shared, &mut triggers) {
-            Ok(()) => last_err.clear(),
-            Err(e) => {
-                let msg = e.to_string();
-                if msg != last_err {
-                    eprintln!("[{alias}] {msg} – neuer Versuch alle 3 s");
-                    last_err = msg;
-                }
-            }
-        }
-        triggers.stop_held(false);
-        shared.shutdown.lock().unwrap().remove(alias);
-        thread::sleep(Duration::from_secs(3));
-    }
-}
-
-fn hidpp_session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &mut Triggers) -> io::Result<()> {
-    let mut dev = find_device_by_name(&dcfg.match_name)?;
-    let gkey = dev
-        .feature_index(FEATURE_GKEY)?
-        .ok_or_else(|| io::Error::other("Feature GKEY nicht unterstützt"))?;
-    let count = dev.gkey_count(gkey)?;
-    dev.set_gkey_software_mode(gkey, true)?;
-    shared
-        .shutdown
-        .lock()
-        .unwrap()
-        .insert(alias.to_string(), (dev.try_clone()?, gkey));
-    println!(
-        "[{alias}] Verbunden: {} (Index {}), {count} G-Tasten aktiv",
-        dev.path.display(),
-        dev.index
-    );
-
-    let debug = std::env::var_os("MACROHUB_DEBUG").is_some();
-    let mut prev = 0u32;
-    loop {
-        let r = dev.read_report()?;
-        let Some(mask) = decode_gkey_report(&r, dev.index, gkey) else {
-            continue;
-        };
-        if debug {
-            eprintln!("[{alias}] gkey-report {:02x?}", &r[..8]);
-        }
-        let (pressed, released) = (mask & !prev, prev & !mask);
-        prev = mask;
-        for i in 0..32u32 {
-            let bit = 1u32 << i;
-            let name = format!("G{}", i + 1);
-            if pressed & bit != 0 {
-                triggers.handle(shared, alias, &name, true);
-            }
-            if released & bit != 0 {
-                triggers.handle(shared, alias, &name, false);
-            }
-        }
-    }
-}
-
-fn evdev_session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &mut Triggers) -> io::Result<()> {
-    let (mut nodes, label) = InputNodes::open(&dcfg.match_name)?;
-    println!("[{alias}] Verbunden: {label}");
-    loop {
-        for (code, pressed) in nodes.poll_keys(500)? {
-            triggers.handle(shared, alias, &key_name(code), pressed);
-        }
-        // Gerät entfernt oder anders eingestellt: neu verbinden.
-        let current = shared
-            .cfg
-            .read()
-            .unwrap()
-            .devices
-            .get(alias)
-            .map(|d| (d.backend, d.match_name.clone()));
-        if current != Some((dcfg.backend, dcfg.match_name.clone())) {
-            return Ok(());
-        }
-    }
-}
-
-/// Wie `config::load`, aber nur die Bibliothek aus der Datei in den gemeinsamen Zustand übernehmen.
-pub fn reload_into(shared: &Arc<Shared>) -> Result<usize, String> {
-    let cfg = config::load()?;
-    let n = cfg.macros.len();
-    *shared.cfg.write().unwrap() = cfg;
-    spawn_missing(shared);
-    Ok(n)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::engine::Recorder;
-    use macro_hub_core::keys::parse_combo;
-    use std::time::Instant;
+    use macro_hub_core::{config, keys::parse_combo};
+    use std::{
+        sync::Mutex,
+        time::{Duration, Instant},
+    };
 
     // Nie spawn_missing/reload_into: die würden echte Geräte bzw. die echte Konfiguration öffnen.
 

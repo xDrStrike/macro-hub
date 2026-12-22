@@ -2,7 +2,7 @@
 //! Erzeugt ein Wegwerf-Eingabegerät und prüft, dass nur gebundene Tasten Makros auslösen.
 use evdev::{uinput::VirtualDevice, AttributeSet, EventType, KeyCode, KeyEvent};
 use macro_hub_core::{config, input::find_input_nodes};
-use macro_hubd::{engine::Output, runner};
+use macro_hubd::{engine::Output, shared::Shared, supervisor};
 use std::{sync::mpsc, sync::Arc, thread, time::Duration};
 
 #[test]
@@ -50,8 +50,8 @@ KEY_F13 = "M"
     )
     .unwrap();
     assert!(!cfg.devices.contains_key("g915"));
-    let shared = runner::Shared::new(cfg, out);
-    runner::spawn_missing(&shared);
+    let shared = Shared::new(cfg, out);
+    supervisor::spawn_missing(&shared);
 
     let (path, _) = find_input_nodes("g915-test-out keyboard")
         .into_iter()

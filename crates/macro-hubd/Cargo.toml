@@ -8,7 +8,4 @@ description = "Macro-Hub-Daemon: Makros für Tastaturen und Mäuse"
 ctrlc = { version = "3.5.4", features = ["termination"] }
 evdev = "0.13.2"
 hidpp = { path = "../hidpp" }
-libc = "0.2.192"
 macro-hub-core = { path = "../macro-hub-core" }
-serde = { version = "1.0.230", features = ["derive"] }
-toml = "1.2.3"

@@ -1,5 +1,9 @@
 use macro_hub_core::config;
-use macro_hubd::{engine, runner};
+use macro_hubd::{
+    engine,
+    shared::Shared,
+    supervisor::{reload_into, spawn_missing},
+};
 use std::{
     process::exit,
     sync::Arc,
@@ -13,7 +17,7 @@ fn mtime() -> Option<SystemTime> {
 
 /// Prüft die Konfigurationsdatei jede Sekunde und übernimmt Änderungen.
 /// Bei einer fehlerhaften Datei bleiben die bisherigen Einstellungen aktiv.
-fn spawn_reloader(shared: Arc<runner::Shared>) {
+fn spawn_reloader(shared: Arc<Shared>) {
     thread::spawn(move || {
         let mut last = mtime();
         loop {
@@ -23,7 +27,7 @@ fn spawn_reloader(shared: Arc<runner::Shared>) {
             }
             thread::sleep(Duration::from_millis(150)); // Datei wird evtl. noch geschrieben
             last = mtime();
-            match runner::reload_into(&shared) {
+            match reload_into(&shared) {
                 Ok(n) => println!("Konfiguration neu geladen: {n} Makro(s)"),
                 Err(e) => eprintln!("Neu laden fehlgeschlagen, alte Einstellungen bleiben aktiv: {e}"),
             }
@@ -76,7 +80,7 @@ fn main() {
         cfg.devices.len(),
         config::config_path().display()
     );
-    let shared = runner::Shared::new(cfg, out);
+    let shared = Shared::new(cfg, out);
 
     // Beim Beenden die G-Tasten aller HID++-Geräte wieder freigeben.
     {
@@ -88,7 +92,7 @@ fn main() {
         .expect("Signal-Handler");
     }
 
-    runner::spawn_missing(&shared);
+    spawn_missing(&shared);
     spawn_reloader(shared.clone());
     loop {
         thread::park();
