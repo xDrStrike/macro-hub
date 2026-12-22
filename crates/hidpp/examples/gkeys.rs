@@ -4,11 +4,11 @@ use std::{thread, time::Duration};
 
 fn main() -> std::io::Result<()> {
     let mut dev = find_device_by_name("G915")?;
-    let gkey = dev.feature_index(0x8010)?.expect("GKEY nicht unterstützt");
+    let gkey = dev.feature_index(FEATURE_GKEY)?.expect("GKEY nicht unterstützt");
     let count = dev.call(gkey, 0, &[])?;
     println!("GKEY-Index {gkey}, getCount -> {:02x?}", &count[..4]);
 
-    dev.send(gkey, 2, &[1])?; // Software-Modus an
+    dev.set_gkey_software_mode(gkey, true)?; // Software-Modus an
     println!("Software-Modus an. Drücke jetzt G-Tasten / M-Tasten / MR (20 s)...");
 
     let mut rd = dev.try_clone()?;
@@ -24,7 +24,7 @@ fn main() -> std::io::Result<()> {
         }
     });
     thread::sleep(Duration::from_secs(20));
-    dev.send(gkey, 2, &[0])?; // Software-Modus wieder aus
+    dev.set_gkey_software_mode(gkey, false)?; // Software-Modus wieder aus
     println!("Software-Modus aus.");
     Ok(())
 }

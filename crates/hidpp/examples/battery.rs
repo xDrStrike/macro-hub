@@ -5,7 +5,7 @@ fn main() -> std::io::Result<()> {
     for (name, id, func) in [
         ("UNIFIED_BATTERY", 0x1004u16, 1u8),
         ("BATTERY_STATUS", 0x1000, 0),
-        ("BATTERY_VOLTAGE", 0x1001, 0),
+        ("BATTERY_VOLTAGE", FEATURE_BATTERY_VOLTAGE, 0),
     ] {
         if let Some(i) = dev.feature_index(id)? {
             let r = dev.call(i, func, &[])?;
