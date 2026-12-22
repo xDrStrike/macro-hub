@@ -1,5 +1,5 @@
 //! Geräte-Backends (HID++ und evdev) und die gemeinsame Auslöse-Logik für Makros.
-use crate::engine::{self, Output};
+use crate::engine::{self, OutputSink};
 use hidpp::{decode_gkey_report, find_device_by_name, Device, FEATURE_GKEY};
 use macro_hub_core::config::{self, Backend, Config, DeviceCfg, Macro, Mode};
 use macro_hub_core::input::InputNodes;
@@ -18,14 +18,14 @@ use std::{
 /// Zustand, den alle Geräte-Threads teilen.
 pub struct Shared {
     pub cfg: RwLock<Config>,
-    pub out: Arc<Mutex<Output>>,
+    pub out: Arc<Mutex<dyn OutputSink>>,
     /// HID++-Geräte mit aktivem Software-Modus (Kurzname -> Gerät, G-Tasten-Feature-Index)
     pub shutdown: Mutex<HashMap<String, (Device, u8)>>,
     started: Mutex<HashSet<String>>,
 }
 
 impl Shared {
-    pub fn new(cfg: Config, out: Arc<Mutex<Output>>) -> Arc<Self> {
+    pub fn new(cfg: Config, out: Arc<Mutex<dyn OutputSink>>) -> Arc<Self> {
         Arc::new(Self {
             cfg: RwLock::new(cfg),
             out,
@@ -244,4 +244,129 @@ pub fn reload_into(shared: &Arc<Shared>) -> Result<usize, String> {
     *shared.cfg.write().unwrap() = cfg;
     spawn_missing(shared);
     Ok(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::Recorder;
+    use macro_hub_core::keys::parse_combo;
+    use std::time::Instant;
+
+    // Nie spawn_missing/reload_into: die würden echte Geräte bzw. die echte Konfiguration öffnen.
+
+    /// G1 einmal, G2 solange gehalten, G3 umschalten; G4 ist frei.
+    fn setup() -> (Arc<Shared>, Arc<Mutex<Recorder>>) {
+        let cfg = config::parse(
+            r#"
+[macros.einmal]
+steps = [ { key = "a" }, { delay_ms = 200 } ]
+[macros.halten]
+mode = "while_held"
+steps = [ { key = "b" }, { delay_ms = 5 } ]
+[macros.schalter]
+mode = "toggle"
+steps = [ { key = "c" }, { delay_ms = 5 } ]
+[bindings.g915]
+G1 = "einmal"
+G2 = "halten"
+G3 = "schalter"
+"#,
+        )
+        .unwrap();
+        let rec = Arc::new(Mutex::new(Recorder::default()));
+        (Shared::new(cfg, rec.clone()), rec)
+    }
+
+    fn until(cond: impl Fn() -> bool) {
+        let end = Instant::now() + Duration::from_secs(5);
+        while !cond() {
+            assert!(Instant::now() < end, "Zeitüberschreitung");
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn active(t: &Triggers, button: &str) -> bool {
+        t.running[button].active.load(Ordering::Relaxed)
+    }
+
+    fn presses(rec: &Mutex<Recorder>, key: &str) -> usize {
+        let code = parse_combo(key).unwrap()[0];
+        let rec = rec.lock().unwrap();
+        rec.events.iter().filter(|e| e.1 == code && e.2).count()
+    }
+
+    #[test]
+    fn once_runs_once_and_ignores_release_and_repress() {
+        let (shared, rec) = setup();
+        let mut t = Triggers::default();
+        t.handle(&shared, "g915", "G1", true);
+        t.handle(&shared, "g915", "G1", false);
+        t.handle(&shared, "g915", "G1", true);
+        until(|| !active(&t, "G1"));
+        assert_eq!(presses(&rec, "a"), 1);
+    }
+
+    #[test]
+    fn while_held_stops_on_release() {
+        let (shared, rec) = setup();
+        let mut t = Triggers::default();
+        t.handle(&shared, "g915", "G2", true);
+        until(|| presses(&rec, "b") >= 2);
+        t.handle(&shared, "g915", "G2", false);
+        until(|| !active(&t, "G2"));
+        t.stop_held(true);
+    }
+
+    #[test]
+    fn toggle_stops_on_second_press() {
+        let (shared, rec) = setup();
+        let mut t = Triggers::default();
+        t.handle(&shared, "g915", "G3", true);
+        t.handle(&shared, "g915", "G3", false);
+        until(|| presses(&rec, "c") >= 2);
+        assert!(active(&t, "G3"));
+        t.handle(&shared, "g915", "G3", true);
+        until(|| !active(&t, "G3"));
+        t.stop_held(true);
+    }
+
+    #[test]
+    fn stop_held_spares_toggles_unless_all() {
+        let (shared, rec) = setup();
+        let mut t = Triggers::default();
+        t.handle(&shared, "g915", "G2", true);
+        t.handle(&shared, "g915", "G3", true);
+        t.stop_held(false);
+        until(|| !active(&t, "G2"));
+        let n = presses(&rec, "c");
+        until(|| presses(&rec, "c") > n + 1);
+        t.stop_held(true);
+        until(|| !active(&t, "G3"));
+    }
+
+    #[test]
+    fn unbound_button_does_nothing() {
+        let (shared, rec) = setup();
+        let mut t = Triggers::default();
+        t.handle(&shared, "g915", "G4", true);
+        t.handle(&shared, "nix", "G1", true);
+        assert!(t.running.is_empty());
+        assert!(rec.lock().unwrap().events.is_empty());
+    }
+
+    /// Hält einen vermuteten Fehler fest: ohne Bindung wird das Loslassen ignoriert.
+    #[test]
+    fn unbinding_while_held_keeps_the_loop_running() {
+        let (shared, rec) = setup();
+        let mut t = Triggers::default();
+        t.handle(&shared, "g915", "G2", true);
+        shared.cfg.write().unwrap().bindings.clear();
+        t.handle(&shared, "g915", "G2", false);
+        let n = presses(&rec, "b");
+        until(|| presses(&rec, "b") > n + 1);
+        assert!(active(&t, "G2"));
+        t.stop_held(true);
+        until(|| !active(&t, "G2"));
+    }
 }

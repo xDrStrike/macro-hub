@@ -10,6 +10,12 @@ use std::{
     time::Duration,
 };
 
+/// Ziel der Makro-Ausgabe: uinput, in Tests ein Mitschnitt.
+pub trait OutputSink: Send {
+    fn key(&mut self, code: KeyCode, down: bool) -> io::Result<()>;
+    fn button(&mut self, code: KeyCode, down: bool) -> io::Result<()>;
+}
+
 pub struct Output {
     kbd: VirtualDevice,
     mouse: VirtualDevice,
@@ -42,7 +48,9 @@ impl Output {
             .build()?;
         Ok(Mutex::new(Self { kbd, mouse }))
     }
+}
 
+impl OutputSink for Output {
     fn key(&mut self, code: KeyCode, down: bool) -> io::Result<()> {
         self.kbd.emit(&[*KeyEvent::new(code, down as i32)])
     }
@@ -64,7 +72,7 @@ fn wait(ms: u64, stop: &AtomicBool) {
 
 const TAP_MS: u64 = 12;
 
-pub fn run_steps(steps: &[Step], out: &Mutex<Output>, stop: &AtomicBool) -> Result<(), String> {
+pub fn run_steps(steps: &[Step], out: &Mutex<dyn OutputSink>, stop: &AtomicBool) -> Result<(), String> {
     for s in steps {
         if stop.load(Ordering::Relaxed) {
             break;
@@ -101,4 +109,149 @@ pub fn run_steps(steps: &[Step], out: &Mutex<Output>, stop: &AtomicBool) -> Resu
         }
     }
     Ok(())
+}
+
+/// Mitschnitt statt uinput, auch für die Auslöser-Tests.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct Recorder {
+    /// (Maustaste?, Taste, gedrückt)
+    pub events: Vec<(bool, KeyCode, bool)>,
+    /// Wird beim nächsten Drücken gesetzt: Stopp mitten im Tastendruck.
+    pub stop_on_press: Option<std::sync::Arc<AtomicBool>>,
+    pub fail: bool,
+}
+
+#[cfg(test)]
+impl Recorder {
+    fn record(&mut self, mouse: bool, code: KeyCode, down: bool) -> io::Result<()> {
+        if self.fail {
+            return Err(io::Error::other("kaputt"));
+        }
+        if let (true, Some(stop)) = (down, &self.stop_on_press) {
+            stop.store(true, Ordering::Relaxed);
+        }
+        self.events.push((mouse, code, down));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+impl OutputSink for Recorder {
+    fn key(&mut self, code: KeyCode, down: bool) -> io::Result<()> {
+        self.record(false, code, down)
+    }
+
+    fn button(&mut self, code: KeyCode, down: bool) -> io::Result<()> {
+        self.record(true, code, down)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{sync::Arc, time::Instant};
+
+    fn key(k: &str) -> Step {
+        Step {
+            key: Some(k.into()),
+            ..Step::default()
+        }
+    }
+
+    fn click(b: &str, count: u32) -> Step {
+        Step {
+            click: Some(b.into()),
+            count: Some(count),
+            ..Step::default()
+        }
+    }
+
+    fn repeat(n: u32, steps: Vec<Step>) -> Step {
+        Step {
+            repeat: Some(n),
+            steps: Some(steps),
+            ..Step::default()
+        }
+    }
+
+    fn delay(ms: u64) -> Step {
+        Step {
+            delay_ms: Some(ms),
+            ..Step::default()
+        }
+    }
+
+    fn events(steps: &[Step]) -> Vec<(bool, KeyCode, bool)> {
+        let out = Mutex::new(Recorder::default());
+        run_steps(steps, &out, &AtomicBool::new(false)).unwrap();
+        out.into_inner().unwrap().events
+    }
+
+    #[test]
+    fn combo_is_released_in_reverse_order() {
+        let (c, t) = (KeyCode::KEY_LEFTCTRL, KeyCode::KEY_T);
+        assert_eq!(
+            events(&[key("ctrl+t")]),
+            vec![(false, c, true), (false, t, true), (false, t, false), (false, c, false)]
+        );
+    }
+
+    #[test]
+    fn click_count_and_nested_repeat() {
+        let l = KeyCode::BTN_LEFT;
+        assert_eq!(
+            events(&[click("left", 2)]),
+            [(true, l, true), (true, l, false)].repeat(2)
+        );
+        let a = KeyCode::KEY_A;
+        assert_eq!(
+            events(&[repeat(2, vec![repeat(3, vec![key("a")])])]),
+            [(false, a, true), (false, a, false)].repeat(6)
+        );
+    }
+
+    #[test]
+    fn preset_stop_emits_nothing() {
+        let out = Mutex::new(Recorder::default());
+        run_steps(&[key("a"), click("left", 1)], &out, &AtomicBool::new(true)).unwrap();
+        assert!(out.lock().unwrap().events.is_empty());
+    }
+
+    #[test]
+    fn stop_during_tap_still_releases_all_keys() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let out = Mutex::new(Recorder {
+            stop_on_press: Some(stop.clone()),
+            ..Recorder::default()
+        });
+        run_steps(&[key("ctrl+t"), key("a")], &out, &stop).unwrap();
+        let ev = out.into_inner().unwrap().events;
+        assert_eq!(ev.len(), 4);
+        assert_eq!(ev.iter().filter(|e| !e.2).count(), 2);
+    }
+
+    #[test]
+    fn long_delay_ends_on_stop() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let remote = stop.clone();
+        let stopper = std::thread::spawn(move || {
+            sleep(Duration::from_millis(30));
+            remote.store(true, Ordering::Relaxed);
+        });
+        let start = Instant::now();
+        run_steps(&[delay(60_000)], &Mutex::new(Recorder::default()), &stop).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(5));
+        stopper.join().unwrap();
+    }
+
+    #[test]
+    fn sink_error_is_returned() {
+        let out = Mutex::new(Recorder {
+            fail: true,
+            ..Recorder::default()
+        });
+        let res = run_steps(&[key("a")], &out, &AtomicBool::new(false));
+        assert_eq!(res, Err("kaputt".to_string()));
+    }
 }
