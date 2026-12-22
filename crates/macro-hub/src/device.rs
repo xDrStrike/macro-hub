@@ -25,13 +25,13 @@ fn batteries_in(dir: &Path) -> Vec<Battery> {
         .flatten()
         // "Device" = Akku eines angeschlossenen Geräts, nicht des Rechners selbst
         .filter(|e| read(&e.path(), "scope").is_ok_and(|s| s == "Device"))
-        .filter_map(|e| {
+        .map(|e| {
             let p = e.path();
-            Some(Battery {
+            Battery {
                 name: read(&p, "model_name").unwrap_or_else(|_| e.file_name().to_string_lossy().into_owned()),
                 percent: read(&p, "capacity").ok().and_then(|s| s.parse().ok()),
                 charging: read(&p, "status").is_ok_and(|s| s == "Charging"),
-            })
+            }
         })
         .collect();
     found.sort_by(|a, b| a.name.cmp(&b.name));
