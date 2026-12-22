@@ -93,3 +93,11 @@ fn example_config_is_valid() {
     let cfg = parse(EXAMPLE).unwrap();
     assert_eq!(cfg.bindings["g915"]["G1"], "Kopieren");
 }
+
+#[test]
+fn hold_ms_belongs_to_key_or_click() {
+    let ok = "[macros.A]\nsteps = [{ key = \"f\", hold_ms = 500 }, { click = \"left\", hold_ms = 500 }]\n";
+    assert_eq!(super::parse(ok).unwrap().macros["A"].steps[0].hold_ms, Some(500));
+    let bad = "[macros.A]\nsteps = [{ delay_ms = 1, hold_ms = 500 }]\n";
+    assert!(super::parse(bad).unwrap_err().contains("hold_ms"));
+}

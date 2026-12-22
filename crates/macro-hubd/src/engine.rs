@@ -72,6 +72,12 @@ fn wait(ms: u64, stop: &AtomicBool) {
 
 const TAP_MS: u64 = 12;
 
+/// Haltezeit eines Drucks. Ein Stopp beendet sie früh, danach wird trotzdem losgelassen.
+fn hold(ms: Option<u64>, stop: &AtomicBool) {
+    sleep(Duration::from_millis(TAP_MS));
+    wait(ms.unwrap_or(0).saturating_sub(TAP_MS), stop);
+}
+
 pub fn run_steps(steps: &[Step], out: &Mutex<dyn OutputSink>, stop: &AtomicBool) -> Result<(), String> {
     for s in steps {
         if stop.load(Ordering::Relaxed) {
@@ -83,7 +89,7 @@ pub fn run_steps(steps: &[Step], out: &Mutex<dyn OutputSink>, stop: &AtomicBool)
             for c in &codes {
                 out.lock().unwrap().key(*c, true).map_err(io)?;
             }
-            sleep(Duration::from_millis(TAP_MS));
+            hold(s.hold_ms, stop);
             for c in codes.iter().rev() {
                 out.lock().unwrap().key(*c, false).map_err(io)?;
             }
@@ -92,7 +98,7 @@ pub fn run_steps(steps: &[Step], out: &Mutex<dyn OutputSink>, stop: &AtomicBool)
             let code = parse_button(b)?;
             for _ in 0..s.count.unwrap_or(1) {
                 out.lock().unwrap().button(code, true).map_err(io)?;
-                sleep(Duration::from_millis(TAP_MS));
+                hold(s.hold_ms, stop);
                 out.lock().unwrap().button(code, false).map_err(io)?;
                 wait(TAP_MS, stop);
             }
@@ -253,5 +259,25 @@ mod tests {
         });
         let res = run_steps(&[key("a")], &out, &AtomicBool::new(false));
         assert_eq!(res, Err("kaputt".to_string()));
+    }
+
+    #[test]
+    fn hold_keeps_key_down_until_time_or_stop() {
+        let held = |ms| Step {
+            hold_ms: Some(ms),
+            ..key("f")
+        };
+        let rec = Mutex::new(Recorder::default());
+        let start = std::time::Instant::now();
+        run_steps(&[held(150)], &rec, &AtomicBool::new(false)).unwrap();
+        assert!(start.elapsed() >= Duration::from_millis(150));
+
+        // Stopp beim Drücken: nicht die volle Zeit warten, aber loslassen.
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        rec.lock().unwrap().stop_on_press = Some(stop.clone());
+        let start = std::time::Instant::now();
+        run_steps(&[held(60_000)], &rec, &stop).unwrap();
+        assert!(start.elapsed() < Duration::from_secs(5));
+        assert!(!rec.lock().unwrap().events.last().unwrap().2);
     }
 }

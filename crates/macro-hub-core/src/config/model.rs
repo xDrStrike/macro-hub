@@ -25,6 +25,9 @@ pub struct Step {
     /// Anzahl der Klicks (Standard 1)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub count: Option<u32>,
+    /// So lange bleiben Taste oder Mausklick gedrückt, in Millisekunden (Standard: nur antippen)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<u64>,
     /// Pause in Millisekunden
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delay_ms: Option<u64>,

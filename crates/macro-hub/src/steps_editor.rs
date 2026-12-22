@@ -47,6 +47,17 @@ fn set_kind(s: &mut Step, k: Kind) {
     };
 }
 
+/// Haltezeit von Taste oder Mausklick; 0 = nur antippen.
+fn hold_field(ui: &mut egui::Ui, hold_ms: &mut Option<u64>, changed: &mut bool) {
+    let mut ms = hold_ms.unwrap_or(0);
+    ui.label(RichText::new("halten").color(MUTED));
+    let field = egui::DragValue::new(&mut ms).range(0..=600_000).suffix(" ms");
+    if ui.add(field).on_hover_text("0 = nur kurz antippen").changed() {
+        *hold_ms = (ms > 0).then_some(ms);
+        *changed = true;
+    }
+}
+
 /// Kombination aus Modifiern und dem egui-Namen der Taste.
 fn combo_from(ctrl: bool, shift: bool, alt: bool, key_name: &str) -> String {
     let mut parts: Vec<String> = vec![];
@@ -145,6 +156,7 @@ pub(crate) fn steps_editor(
                         if ui.add(btn).clicked() {
                             *recording = if rec { None } else { Some(row_id) };
                         }
+                        hold_field(ui, &mut step.hold_ms, changed);
                         if let Err(e) = parse_combo(key) {
                             ui.colored_label(Color32::LIGHT_RED, e);
                         }
@@ -164,6 +176,7 @@ pub(crate) fn steps_editor(
                             step.count = Some(n);
                             *changed = true;
                         }
+                        hold_field(ui, &mut step.hold_ms, changed);
                     }
                     Kind::Delay => {
                         let ms = step.delay_ms.get_or_insert(100);

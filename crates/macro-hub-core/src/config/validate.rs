@@ -53,6 +53,9 @@ fn validate(s: &Step) -> Result<(), String> {
             "Schritt {s:?}: genau eines von key/click/delay_ms/repeat angeben"
         ));
     }
+    if s.hold_ms.is_some() && s.key.is_none() && s.click.is_none() {
+        return Err(format!("Schritt {s:?}: hold_ms geht nur mit key oder click"));
+    }
     if let Some(k) = &s.key {
         crate::keys::parse_combo(k)?;
     }
