@@ -176,16 +176,7 @@ impl App {
                 )
                 .clicked()
             {
-                self.cfg.devices.insert(
-                    alias.clone(),
-                    config::DeviceCfg {
-                        backend: config::Backend::Evdev,
-                        match_name: self.new_match.trim().to_string(),
-                        title: None,
-                        gkeys: None,
-                        buttons: vec![],
-                    },
-                );
+                self.cfg.add_evdev_device(&alias, self.new_match.trim());
                 self.device = alias.clone();
                 self.new_alias.clear();
                 self.new_match.clear();
