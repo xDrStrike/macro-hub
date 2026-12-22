@@ -23,6 +23,12 @@ impl App {
             });
         });
         ui.add_space(18.0);
+        ui.set_max_width(660.0);
+        self.keyboard_status(ui, accent);
+        self.other_status(ui);
+    }
+
+    fn keyboard_status(&mut self, ui: &mut egui::Ui, accent: Color32) {
         if self.dev_rx.is_some() {
             ui.label(RichText::new("Suche G915 …").color(MUTED));
             return;
@@ -39,7 +45,6 @@ impl App {
             }
             Some(Ok(d)) => {
                 let d = d.clone();
-                ui.set_max_width(660.0);
                 kv(ui, "Name", |ui| {
                     ui.label(&d.name);
                 });
@@ -81,6 +86,47 @@ impl App {
                     }
                 }
             }
+        }
+    }
+
+    /// Weitere eingerichtete Geräte und die Akkus der übrigen Funkgeräte.
+    fn other_status(&self, ui: &mut egui::Ui) {
+        for (alias, nodes) in &self.evdev_status {
+            ui.add_space(22.0);
+            ui.label(RichText::new(self.device_title(alias)).font(semibold(16.0)));
+            ui.add_space(6.0);
+            kv(ui, "Verbindung", |ui| {
+                if nodes.is_empty() {
+                    ui.label(RichText::new("nicht gefunden").color(WARN));
+                } else {
+                    ui.label("verbunden");
+                }
+            });
+            for name in nodes {
+                kv(ui, "Eingang", |ui| {
+                    ui.label(RichText::new(name).monospace());
+                });
+            }
+        }
+        // Die Tastatur steht schon oben, mit Spannung statt geschätzter Prozentzahl.
+        let shown = self.dev.as_ref().and_then(|d| d.as_ref().ok()).map(|d| d.name.as_str());
+        let others: Vec<_> = self
+            .batteries
+            .iter()
+            .filter(|b| !shown.is_some_and(|n| n.eq_ignore_ascii_case(&b.name)))
+            .collect();
+        if others.is_empty() {
+            return;
+        }
+        ui.add_space(22.0);
+        ui.label(RichText::new("Weitere Funkgeräte").font(semibold(16.0)));
+        ui.add_space(6.0);
+        for b in others {
+            kv(ui, &b.name, |ui| {
+                let percent = b.percent.map_or("unbekannt".to_string(), |p| format!("{p} %"));
+                let charging = if b.charging { " · lädt" } else { "" };
+                ui.label(RichText::new(format!("Akku {percent}{charging}")).monospace());
+            });
         }
     }
 }

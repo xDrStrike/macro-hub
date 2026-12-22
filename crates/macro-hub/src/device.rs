@@ -1,5 +1,40 @@
 //! Geräteinfos der G915 (nur lesende HID++-Abfragen), in einem Hintergrund-Thread.
+use std::fs;
+use std::path::Path;
 use std::sync::mpsc::{channel, Receiver};
+
+/// Akkustand eines Funkgeräts, wie ihn der Kernel meldet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Battery {
+    pub name: String,
+    pub percent: Option<u8>,
+    pub charging: bool,
+}
+
+/// Akkus aller Logitech-Geräte aus sysfs. Die Geräte selbst werden dafür nicht angefragt.
+pub fn batteries() -> Vec<Battery> {
+    batteries_in(Path::new("/sys/class/power_supply"))
+}
+
+fn batteries_in(dir: &Path) -> Vec<Battery> {
+    let read = |p: &Path, file: &str| fs::read_to_string(p.join(file)).map(|s| s.trim().to_string());
+    let mut found: Vec<Battery> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("hidpp_battery"))
+        .filter_map(|e| {
+            let p = e.path();
+            Some(Battery {
+                name: read(&p, "model_name").ok()?,
+                percent: read(&p, "capacity").ok().and_then(|s| s.parse().ok()),
+                charging: read(&p, "status").is_ok_and(|s| s == "Charging"),
+            })
+        })
+        .collect();
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    found
+}
 
 #[derive(Debug, Clone)]
 pub struct DeviceInfo {
@@ -48,4 +83,37 @@ pub fn spawn(needle: String) -> Receiver<Result<DeviceInfo, String>> {
         let _ = tx.send(read(&needle));
     });
     rx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_only_hidpp_batteries() {
+        let dir = std::env::temp_dir().join(format!("macro-hub-bat-{}", std::process::id()));
+        let entry = |name: &str, files: &[(&str, &str)]| {
+            fs::create_dir_all(dir.join(name)).unwrap();
+            for (file, text) in files {
+                fs::write(dir.join(name).join(file), text).unwrap();
+            }
+        };
+        entry(
+            "hidpp_battery_1",
+            &[("model_name", "Maus\n"), ("capacity", "57\n"), ("status", "Charging\n")],
+        );
+        entry("hidpp_battery_0", &[("model_name", "Board\n")]);
+        entry("BAT0", &[("model_name", "Laptop\n")]);
+        let got = batteries_in(&dir);
+        fs::remove_dir_all(&dir).unwrap();
+        let battery = |name: &str, percent, charging| Battery {
+            name: name.into(),
+            percent,
+            charging,
+        };
+        assert_eq!(
+            got,
+            vec![battery("Board", None, false), battery("Maus", Some(57), true)]
+        );
+    }
 }

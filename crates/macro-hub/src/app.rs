@@ -55,6 +55,10 @@ pub(crate) struct App {
     pub(crate) hex_input: String,
     pub(crate) dev_rx: Option<Receiver<Result<device::DeviceInfo, String>>>,
     pub(crate) dev: Option<Result<device::DeviceInfo, String>>,
+    /// Akkustände aller Funkgeräte für die Status-Seite
+    pub(crate) batteries: Vec<device::Battery>,
+    /// Eingerichtete evdev-Geräte: (Kurzname, Namen der gefundenen Eingänge)
+    pub(crate) evdev_status: Vec<(String, Vec<String>)>,
     pub(crate) daemon_rx: Option<Receiver<daemon::Status>>,
     pub(crate) daemon: Option<daemon::Status>,
 }
@@ -103,6 +107,8 @@ impl App {
             recording: None,
             dev_rx: None,
             dev: None,
+            batteries: Vec::new(),
+            evdev_status: Vec::new(),
             daemon_rx: None,
             daemon: None,
         };
@@ -165,6 +171,17 @@ impl App {
             .map(|d| d.match_name.clone())
             .unwrap_or_else(|| "G915".into());
         self.dev_rx = Some(device::spawn(needle));
+        self.batteries = device::batteries();
+        self.evdev_status = self
+            .cfg
+            .devices
+            .iter()
+            .filter(|(_, d)| d.backend == config::Backend::Evdev)
+            .map(|(alias, d)| {
+                let nodes = macro_hub_core::input::find_input_nodes(&d.match_name);
+                (alias.clone(), nodes.into_iter().map(|(_, name)| name).collect())
+            })
+            .collect();
     }
 }
 
