@@ -43,6 +43,8 @@ Einstellungen: Darstellung (Akzentfarbe, gespeichert in `~/.config/g915-hub/ui.t
 Daemon (Status, Start/Stopp/Neustart, Autostart über `systemctl --user`, Log) und Über.
 
 ## Mehrere Geräte
+
+Tasten muss man nicht abtippen: Unter Einstellungen → Geräte „Taste erkennen“ klicken und die Taste am Gerät drücken.
 Makros sind von Geräten getrennt. Die Datei kennt drei Teile:
 - `[macros."Name"]` – die Bibliothek
 - `[devices.<kurzname>]` – `backend = "hidpp"` (Logitech G-Tasten) oder `"evdev"` (beliebige Tastatur/Maus),

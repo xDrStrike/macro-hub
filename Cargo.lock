@@ -1265,6 +1265,7 @@ dependencies = [
  "ctrlc",
  "evdev",
  "hidpp",
+ "libc",
  "serde",
  "toml",
 ]

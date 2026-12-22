@@ -5,7 +5,11 @@ mod theme;
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use g915d::config::{self, Config, Macro, Mode, Step};
 use g915d::keys::parse_combo;
-use std::sync::mpsc::Receiver;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc::Receiver,
+    Arc,
+};
 use theme::*;
 
 fn main() -> eframe::Result {
@@ -38,6 +42,18 @@ enum View {
     About,
 }
 
+struct Learn {
+    alias: String,
+    rx: Receiver<Result<Option<String>, String>>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for Learn {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
 struct App {
     cfg: Config,
     ui_cfg: UiConfig,
@@ -49,6 +65,8 @@ struct App {
     new_alias: String,
     new_match: String,
     input_names: Vec<String>,
+    /// laufende Tastenerkennung
+    learn: Option<Learn>,
     rename_buf: String,
     rename_for: Option<String>,
     status: String,
@@ -93,7 +111,8 @@ impl App {
             dev_edit: Default::default(),
             new_alias: String::new(),
             new_match: String::new(),
-            input_names: Vec::new(),
+            input_names: g915d::runner::list_input_names(),
+            learn: None,
             rename_buf: String::new(),
             rename_for: None,
             status,
@@ -459,6 +478,34 @@ impl eframe::App for App {
         let accent = self.accent();
         let mut captured = if self.recording.is_some() { captured_combo(&ctx) } else { None };
         let mut changed = false;
+
+        // Tastenerkennung: Ergebnis übernehmen; beim Verlassen der Seite abbrechen.
+        if self.view != View::Devices {
+            self.learn = None;
+        }
+        if let Some(l) = &self.learn {
+            match l.rx.try_recv() {
+                Ok(result) => {
+                    let alias = l.alias.clone();
+                    self.learn = None;
+                    match result {
+                        Ok(Some(key)) => {
+                            if let Some(d) = self.cfg.devices.get_mut(&alias) {
+                                if !d.buttons.contains(&key) {
+                                    d.buttons.push(key.clone());
+                                }
+                                self.dev_edit.insert(alias, d.buttons.join(", "));
+                                self.status = format!("{key} erkannt – zum Übernehmen speichern.");
+                                changed = true;
+                            }
+                        }
+                        Ok(None) => self.status = "Keine Taste erkannt. Manche Tasten (z. B. DPI) senden kein Signal an Linux.".into(),
+                        Err(e) => self.status = format!("Erkennung fehlgeschlagen: {e}"),
+                    }
+                }
+                Err(_) => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
+            }
+        }
 
         // Ergebnis der Geräteabfrage einsammeln
         if let Some(rx) = &self.dev_rx {
@@ -981,6 +1028,25 @@ impl App {
                     }
                 }
             });
+            if d.backend == config::Backend::Evdev {
+                ui.horizontal(|ui| {
+                    ui.add_space(150.0 + ui.spacing().item_spacing.x);
+                    if self.learn.as_ref().is_some_and(|l| l.alias == alias) {
+                        ui.label(RichText::new("Jetzt die Taste am Gerät drücken … (Esc bricht ab)").color(accent));
+                        if ui.button("Abbrechen").clicked() {
+                            self.learn = None;
+                        }
+                    } else if ui.button(RichText::new("+ TASTE ERKENNEN").monospace().size(12.0).color(accent)).clicked() {
+                        // Fokus abgeben, damit die gedrückte Taste nicht im Textfeld oder auf dem Knopf landet
+                        if let Some(id) = ui.memory(|m| m.focused()) {
+                            ui.memory_mut(|m| m.surrender_focus(id));
+                        }
+                        let cancel = Arc::new(AtomicBool::new(false));
+                        let rx = g915d::runner::capture_button(d.match_name.clone(), std::time::Duration::from_secs(10), cancel.clone());
+                        self.learn = Some(Learn { alias: alias.clone(), rx, cancel });
+                    }
+                });
+            }
             ui.add_space(10.0);
         }
         hairline(ui, LINE_SOFT);
@@ -1018,7 +1084,7 @@ impl App {
                 self.device = alias.clone();
                 self.new_alias.clear();
                 self.new_match.clear();
-                self.status = "Gerät hinzugefügt – trage jetzt seine Tasten ein, z. B. KEY_F13.".into();
+                self.status = "Gerät hinzugefügt – jetzt über „Taste erkennen“ seine Tasten aufnehmen.".into();
                 *changed = true;
             }
             if !alias.is_empty() && !alias_ok {
