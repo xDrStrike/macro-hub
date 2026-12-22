@@ -199,11 +199,7 @@ impl App {
             }
         }
         if delete {
-            self.cfg.macros.remove(&name);
-            for b in self.cfg.bindings.values_mut() {
-                b.retain(|_, v| *v != name);
-            }
-            self.cfg.bindings.retain(|_, b| !b.is_empty());
+            self.cfg.delete_macro(&name);
             self.selected = self.cfg.macros.keys().next().cloned();
             self.recording = None;
             *changed = true;
