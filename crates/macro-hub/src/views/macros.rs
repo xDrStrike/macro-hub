@@ -128,18 +128,18 @@ impl App {
                 }
             }
             ui.add_space(8.0);
-            let mut used: Vec<String> = Vec::new();
-            for (alias, b) in &self.cfg.bindings {
-                for (btn, n) in b {
-                    if n == &name {
-                        used.push(if self.cfg.devices.len() > 1 {
-                            format!("{alias}: {}", short_name(btn))
-                        } else {
-                            short_name(btn).to_string()
-                        });
+            let used: Vec<String> = self
+                .cfg
+                .usages(&name)
+                .into_iter()
+                .map(|(alias, btn)| {
+                    if self.cfg.devices.len() > 1 {
+                        format!("{alias}: {}", short_name(btn))
+                    } else {
+                        short_name(btn).to_string()
                     }
-                }
-            }
+                })
+                .collect();
             let hint = if used.is_empty() {
                 "Keiner Taste zugewiesen, nur gespeichert".to_string()
             } else {
