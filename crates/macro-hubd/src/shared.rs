@@ -9,7 +9,6 @@ use std::{
 /// Gibt beim Beenden ein Gerät wieder frei. Darf nur senden, nie auf Antworten warten.
 type ReleaseHook = Box<dyn FnMut() + Send>;
 
-/// Zustand, den alle Geräte-Threads teilen.
 pub struct Shared {
     pub cfg: RwLock<Config>,
     pub out: Arc<Mutex<dyn OutputSink>>,

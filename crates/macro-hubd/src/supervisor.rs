@@ -62,7 +62,7 @@ pub(crate) fn run_device(alias: &str, shared: &Arc<Shared>, session: Session, re
     }
 }
 
-/// Wie `config::load`, aber nur die Bibliothek aus der Datei in den gemeinsamen Zustand übernehmen.
+/// Lädt die Datei neu, übernimmt sie in den gemeinsamen Zustand und startet fehlende Geräte-Threads.
 pub fn reload_into(shared: &Arc<Shared>) -> Result<usize, String> {
     let cfg = config::load()?;
     let n = cfg.macros.len();
