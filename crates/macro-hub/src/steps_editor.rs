@@ -2,7 +2,7 @@
 use crate::theme::*;
 use crate::widgets::*;
 use eframe::egui::{self, Color32, FontId, RichText, Stroke, Vec2};
-use macro_hub_core::config::Step;
+use macro_hub_core::config::{Step, DEFAULT_HOLD_MS};
 use macro_hub_core::keys::parse_combo;
 
 #[derive(PartialEq, Clone, Copy)]
@@ -47,13 +47,13 @@ fn set_kind(s: &mut Step, k: Kind) {
     };
 }
 
-/// Haltezeit von Taste oder Mausklick; 0 = nur antippen.
+/// Haltezeit von Taste oder Mausklick; der Standardwert wird nicht gespeichert.
 fn hold_field(ui: &mut egui::Ui, hold_ms: &mut Option<u64>, changed: &mut bool) {
-    let mut ms = hold_ms.unwrap_or(0);
+    let mut ms = hold_ms.unwrap_or(DEFAULT_HOLD_MS);
     ui.label(RichText::new("halten").color(MUTED));
-    let field = egui::DragValue::new(&mut ms).range(0..=600_000).suffix(" ms");
-    if ui.add(field).on_hover_text("0 = nur kurz antippen").changed() {
-        *hold_ms = (ms > 0).then_some(ms);
+    let field = egui::DragValue::new(&mut ms).range(12..=600_000).suffix(" ms");
+    if ui.add(field).changed() {
+        *hold_ms = (ms != DEFAULT_HOLD_MS).then_some(ms);
         *changed = true;
     }
 }

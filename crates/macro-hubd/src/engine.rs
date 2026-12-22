@@ -1,5 +1,5 @@
 use evdev::{uinput::VirtualDevice, AttributeSet, KeyCode, KeyEvent, RelativeAxisCode};
-use macro_hub_core::config::Step;
+use macro_hub_core::config::{Step, DEFAULT_HOLD_MS};
 use macro_hub_core::input::{KEYBOARD_NAME, MOUSE_NAME};
 use macro_hub_core::keys::{parse_button, parse_combo};
 use std::{
@@ -75,7 +75,7 @@ const TAP_MS: u64 = 12;
 /// Haltezeit eines Drucks. Ein Stopp beendet sie früh, danach wird trotzdem losgelassen.
 fn hold(ms: Option<u64>, stop: &AtomicBool) {
     sleep(Duration::from_millis(TAP_MS));
-    wait(ms.unwrap_or(0).saturating_sub(TAP_MS), stop);
+    wait(ms.unwrap_or(DEFAULT_HOLD_MS).saturating_sub(TAP_MS), stop);
 }
 
 pub fn run_steps(steps: &[Step], out: &Mutex<dyn OutputSink>, stop: &AtomicBool) -> Result<(), String> {

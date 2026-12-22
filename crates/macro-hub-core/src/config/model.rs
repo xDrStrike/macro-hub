@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Haltezeit von Tasten und Mausklicks ohne eigene Angabe.
+pub const DEFAULT_HOLD_MS: u64 = 50;
+
 #[derive(Debug, Serialize, Deserialize, Default, Clone, Copy, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
@@ -25,7 +28,7 @@ pub struct Step {
     /// Anzahl der Klicks (Standard 1)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub count: Option<u32>,
-    /// So lange bleiben Taste oder Mausklick gedrückt, in Millisekunden (Standard: nur antippen)
+    /// So lange bleiben Taste oder Mausklick gedrückt, in Millisekunden (Standard: `DEFAULT_HOLD_MS`)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hold_ms: Option<u64>,
     /// Pause in Millisekunden

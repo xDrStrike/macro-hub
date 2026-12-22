@@ -37,7 +37,7 @@ Konfiguration: `~/.config/macro-hub/config.toml` (wird beim ersten Start mit Bei
 Makros liegen als benannte Bibliothek in `[macros."Name"]`, die Tasten verweisen darauf:
 `[keys]` mit `G1 = "Name"`. Makros ohne Zuweisung sind erlaubt. Das alte Format `[keys.G1]` wird
 beim Laden automatisch übernommen.
-Schritte: `key` (Kombi, z. B. `ctrl+shift+t`), `click` (left/right/middle/side/extra, `count`), bei beiden optional `hold_ms` (Haltezeit),
+Schritte: `key` (Kombi, z. B. `ctrl+shift+t`), `click` (left/right/middle/side/extra, `count`), bei beiden optional `hold_ms` (Haltezeit, Standard 50),
 `delay_ms`, `repeat` + `steps`. Modus pro Taste: `once`, `while_held`, `toggle`.
 `MACROHUB_DEBUG=1` gibt rohe G-Tasten-Reports aus.
 Änderungen an der Datei (z. B. per GUI gespeichert) übernimmt der Daemon automatisch; bei Fehlern bleiben die alten Makros aktiv.

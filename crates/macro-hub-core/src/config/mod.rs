@@ -7,7 +7,7 @@ mod validate;
 
 pub use legacy::parse;
 use model::{gkey_bit, unique_name};
-pub use model::{Backend, Config, DeviceCfg, Macro, Mode, Step};
+pub use model::{Backend, Config, DeviceCfg, Macro, Mode, Step, DEFAULT_HOLD_MS};
 pub use ops::{is_valid_alias, parse_button_list, RenameError};
 pub use store::{config_path, load, save};
 use validate::validate_config;
