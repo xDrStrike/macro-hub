@@ -4,7 +4,7 @@ use crate::steps_editor::*;
 use crate::theme::*;
 use crate::widgets::*;
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense, Stroke, Vec2};
-use macro_hub_core::config::{self, Mode, RenameError};
+use macro_hub_core::config::{Mode, RenameError};
 
 impl App {
     pub(crate) fn new_macro(&mut self) {
@@ -192,9 +192,7 @@ impl App {
             });
         }
         if duplicate {
-            if let Some(m) = self.cfg.macros.get(&name).cloned() {
-                let copy = config::unique_name(&self.cfg.macros, &format!("{name} Kopie"));
-                self.cfg.macros.insert(copy.clone(), m);
+            if let Some(copy) = self.cfg.duplicate_macro(&name) {
                 self.selected = Some(copy);
                 self.recording = None;
                 *changed = true;
