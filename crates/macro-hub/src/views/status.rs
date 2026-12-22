@@ -1,5 +1,6 @@
 //! Seite "Status".
 use crate::app::App;
+use crate::device::{Battery, DeviceInfo};
 use crate::theme::*;
 use crate::widgets::*;
 use eframe::egui::{self, Color32, RichText, Sense, Stroke, Vec2};
@@ -24,7 +25,11 @@ impl App {
         });
         ui.add_space(18.0);
         ui.set_max_width(660.0);
-        section(ui, "keyboard", "Tastatur", true, |ui| self.keyboard_status(ui, accent));
+        let title = match self.keyboard_battery().and_then(|b| b.percent) {
+            Some(p) => format!("Tastatur · Akku {p} %"),
+            None => "Tastatur".to_string(),
+        };
+        section(ui, "keyboard", &title, true, |ui| self.keyboard_status(ui, accent));
         self.other_status(ui, accent);
     }
 
@@ -44,44 +49,20 @@ impl App {
                 ui.label(RichText::new("Läuft sie im Funkbetrieb mit leerem Akku, hilft Laden am Kabel.").color(MUTED));
             }
             Some(Ok(d)) => {
-                let d = d.clone();
-                kv(ui, "Name", |ui| {
-                    ui.label(&d.name);
-                });
-                kv(ui, "Verbindung", |ui| {
-                    ui.label(if d.wired { "USB-Kabel" } else { "Funk (Empfänger)" });
-                });
-                if let Some((mv, flags)) = d.battery {
-                    kv(ui, "Akku", |ui| {
-                        let frac = ((mv as f32 - 3300.0) / 900.0).clamp(0.0, 1.0);
-                        battery_bar(ui, frac, if mv < 3600 { WARN } else { accent });
-                        let charging = if flags & 0x80 != 0 { " · lädt" } else { "" };
-                        ui.label(
-                            RichText::new(format!("{:.2} V{charging}", mv as f32 / 1000.0).replace('.', ","))
-                                .monospace(),
-                        );
-                    });
-                }
-                kv(ui, "Protokoll", |ui| {
-                    ui.label(RichText::new(&d.protocol).monospace());
-                });
-                if let Some(n) = d.gkeys {
-                    kv(ui, "G-Tasten", |ui| {
-                        ui.label(format!("{n} erkannt"));
-                    });
-                }
-                kv(ui, "Schnittstelle", |ui| {
-                    ui.label(RichText::new(format!("{} · Index 0x{:02x}", d.path, d.index)).monospace());
-                });
-                hairline(ui, LINE_SOFT);
-                if let Some((mv, _)) = d.battery {
-                    if mv < 3600 {
-                        ui.add_space(14.0);
-                        ui.label(RichText::new("Akku fast leer. Bei sehr niedriger Spannung trennt die Tastatur den Funk und arbeitet nur noch am Kabel.").color(WARN));
-                    }
+                device_rows(ui, accent, &d.name, Some(d), self.keyboard_battery());
+                if d.battery.is_some_and(|(mv, _)| mv < 3600) {
+                    ui.add_space(14.0);
+                    ui.label(RichText::new("Akku fast leer. Bei sehr niedriger Spannung trennt die Tastatur den Funk und arbeitet nur noch am Kabel.").color(WARN));
                 }
             }
         }
+    }
+
+    /// Akku der Tastatur laut Kernel; er rechnet ihre Spannung in Prozent um.
+    fn keyboard_battery(&self) -> Option<&Battery> {
+        let name = &self.dev.as_ref()?.as_ref().ok()?.name;
+        let found = self.batteries.iter().find(|(b, _)| b.name.eq_ignore_ascii_case(name));
+        found.map(|(b, _)| b)
     }
 
     /// Weitere eingerichtete Geräte und die Akkus der übrigen Funkgeräte.
@@ -105,42 +86,82 @@ impl App {
                 }
             });
         }
-        // Die Tastatur steht schon oben, mit Spannung statt geschätzter Prozentzahl.
-        let shown = self.dev.as_ref().and_then(|d| d.as_ref().ok()).map(|d| d.name.as_str());
-        for b in &self.batteries {
-            if shown.is_some_and(|n| n.eq_ignore_ascii_case(&b.name)) {
+        // Die Tastatur steht schon oben.
+        let keyboard = self.keyboard_battery().map(|b| b.id.as_str());
+        for (b, info) in &self.batteries {
+            if keyboard == Some(b.id.as_str()) {
                 continue;
             }
-            let percent = b.percent.map_or("unbekannt".to_string(), |p| format!("{p} %"));
-            let title = format!("{} · Akku {percent}", b.name);
+            let title = match b.percent {
+                Some(p) => format!("{} · Akku {p} %", b.name),
+                None => b.name.clone(),
+            };
             section(ui, ("battery", &b.id), &title, false, |ui| {
-                kv(ui, "Akku", |ui| {
-                    if let Some(p) = b.percent {
-                        battery_bar(ui, f32::from(p) / 100.0, if p < 20 { WARN } else { accent });
-                    }
-                    ui.label(RichText::new(&percent).monospace());
-                });
-                if let Some(status) = &b.status {
-                    kv(ui, "Zustand", |ui| {
-                        ui.label(match status.as_str() {
-                            "Charging" => "lädt",
-                            "Discharging" => "entlädt",
-                            "Full" => "voll",
-                            other => other,
-                        });
-                    });
-                }
-                if let Some(m) = &b.manufacturer {
-                    kv(ui, "Hersteller", |ui| {
-                        ui.label(m);
-                    });
-                }
-                kv(ui, "Quelle", |ui| {
-                    ui.label(RichText::new(&b.id).monospace());
-                });
+                device_rows(ui, accent, &b.name, info.as_ref(), Some(b));
             });
         }
     }
+}
+
+/// Dieselben Zeilen für jedes Funkgerät; was es nicht gibt oder nicht meldet, steht als solches da.
+fn device_rows(ui: &mut egui::Ui, accent: Color32, name: &str, info: Option<&DeviceInfo>, kernel: Option<&Battery>) {
+    let unknown = |ui: &mut egui::Ui| {
+        ui.label(RichText::new("keine Angabe").color(MUTED));
+    };
+    kv(ui, "Name", |ui| {
+        ui.label(name);
+    });
+    kv(ui, "Verbindung", |ui| match info {
+        Some(d) => {
+            ui.label(if d.wired { "USB-Kabel" } else { "Funk (Empfänger)" });
+        }
+        None => unknown(ui),
+    });
+    kv(ui, "Akku", |ui| {
+        let reported = info.and_then(|d| d.percent);
+        let voltage = info.and_then(|d| d.battery);
+        let percent = kernel.and_then(|b| b.percent).or(reported.map(|(p, _)| p));
+        let charging = kernel.is_some_and(|b| b.status.as_deref() == Some("Charging"))
+            || voltage.is_some_and(|(_, flags)| flags & 0x80 != 0);
+        let Some(p) = percent else {
+            unknown(ui);
+            return;
+        };
+        let low = p < 20 || voltage.is_some_and(|(mv, _)| mv < 3600);
+        battery_bar(ui, f32::from(p) / 100.0, if low { WARN } else { accent });
+        let mut text = format!("{p} %");
+        if let Some((mv, _)) = voltage {
+            text += &format!(" ({:.2} V)", f32::from(mv) / 1000.0).replace('.', ",");
+        }
+        if charging {
+            text += " · lädt";
+        }
+        ui.label(RichText::new(text).monospace());
+    });
+    kv(ui, "Protokoll", |ui| match info {
+        Some(d) => {
+            ui.label(RichText::new(&d.protocol).monospace());
+        }
+        None => unknown(ui),
+    });
+    kv(ui, "G-Tasten", |ui| match info {
+        Some(d) => match d.gkeys {
+            Some(n) => {
+                ui.label(format!("{n} erkannt"));
+            }
+            None => {
+                ui.label(RichText::new("keine, das Gerät hat diese Funktion nicht").color(MUTED));
+            }
+        },
+        None => unknown(ui),
+    });
+    kv(ui, "Schnittstelle", |ui| match info {
+        Some(d) => {
+            ui.label(RichText::new(format!("{} · Index 0x{:02x}", d.path, d.index)).monospace());
+        }
+        None => unknown(ui),
+    });
+    hairline(ui, LINE_SOFT);
 }
 
 /// Ausklappbarer Abschnitt eines Geräts. `salt` hält den Zustand, auch wenn sich der Titel ändert.

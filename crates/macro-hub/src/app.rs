@@ -53,10 +53,10 @@ pub(crate) struct App {
     /// Id der Zeile, deren Tastenkombination gerade aufgenommen wird
     pub(crate) recording: Option<egui::Id>,
     pub(crate) hex_input: String,
-    pub(crate) dev_rx: Option<Receiver<Result<device::DeviceInfo, String>>>,
+    pub(crate) dev_rx: Option<Receiver<device::Report>>,
     pub(crate) dev: Option<Result<device::DeviceInfo, String>>,
-    /// Akkustände aller Funkgeräte für die Status-Seite
-    pub(crate) batteries: Vec<device::Battery>,
+    /// Akkus aller Funkgeräte für die Status-Seite, mit HID++-Angaben wo möglich
+    pub(crate) batteries: Vec<(device::Battery, Option<device::DeviceInfo>)>,
     /// Eingerichtete evdev-Geräte: (Kurzname, Namen der gefundenen Eingänge)
     pub(crate) evdev_status: Vec<(String, Vec<String>)>,
     pub(crate) daemon_rx: Option<Receiver<daemon::Status>>,
@@ -171,7 +171,6 @@ impl App {
             .map(|d| d.match_name.clone())
             .unwrap_or_else(|| "G915".into());
         self.dev_rx = Some(device::spawn(needle));
-        self.batteries = device::batteries();
         self.evdev_status = self
             .cfg
             .devices
@@ -228,7 +227,8 @@ impl eframe::App for App {
         // Ergebnis der Geräteabfrage einsammeln
         if let Some(rx) = &self.dev_rx {
             if let Ok(r) = rx.try_recv() {
-                self.dev = Some(r);
+                self.dev = Some(r.keyboard);
+                self.batteries = r.others;
                 self.dev_rx = None;
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));

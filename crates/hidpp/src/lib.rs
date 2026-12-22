@@ -16,6 +16,7 @@ const SW_ID: u8 = 0x07; // beliebige Software-ID, um eigene Antworten zu erkenne
 pub const WIRED_PID: u16 = 0xc33e; // G915 am Kabel
 pub const FEATURE_DEVICE_NAME: u16 = 0x0005;
 pub const FEATURE_BATTERY_VOLTAGE: u16 = 0x1001;
+pub const FEATURE_UNIFIED_BATTERY: u16 = 0x1004;
 
 /// Ein hidraw-Interface mit HID++-Vendor-Collection (Usage Page 0xFF00, Report-ID 0x10).
 #[derive(Debug, Clone)]
@@ -207,6 +208,12 @@ impl Device {
     pub fn battery_voltage(&mut self, index: u8) -> io::Result<(u16, u8)> {
         let r = self.call(index, 0, &[])?;
         Ok((u16::from_be_bytes([r[0], r[1]]), r[2]))
+    }
+
+    /// Ladestand in Prozent und Ladezustand (0 = entlädt); `index` gehört zu Feature 0x1004.
+    pub fn battery_status(&mut self, index: u8) -> io::Result<(u8, u8)> {
+        let r = self.call(index, 1, &[])?;
+        Ok((r[0], r[2]))
     }
 
     /// Gerätename über Feature 0x0005 (DEVICE_NAME).

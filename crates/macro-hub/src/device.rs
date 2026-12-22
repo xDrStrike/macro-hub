@@ -55,6 +55,15 @@ pub struct DeviceInfo {
     pub gkeys: Option<u8>,
     /// Akkuspannung in mV und Flag-Byte (Bit 7 gesetzt = lädt, laut Beobachtung)
     pub battery: Option<(u16, u8)>,
+    /// Prozent und Ladezustand (Feature 0x1004), z. B. bei Mäusen
+    pub percent: Option<(u8, u8)>,
+}
+
+/// Ergebnis einer Abfrage für die Status-Seite.
+pub struct Report {
+    pub keyboard: Result<DeviceInfo, String>,
+    /// Akkus laut Kernel, bei Logitech-Geräten ergänzt um die HID++-Angaben
+    pub others: Vec<(Battery, Option<DeviceInfo>)>,
 }
 
 pub fn read(needle: &str) -> Result<DeviceInfo, String> {
@@ -70,6 +79,10 @@ pub fn read(needle: &str) -> Result<DeviceInfo, String> {
         Some(i) => dev.battery_voltage(i).ok(),
         None => None,
     };
+    let percent = match dev.feature_index(hidpp::FEATURE_UNIFIED_BATTERY).map_err(e)? {
+        Some(i) => dev.battery_status(i).ok(),
+        None => None,
+    };
     let wired = hidpp::hidpp_nodes()
         .ok()
         .and_then(|n| n.into_iter().find(|n| n.path == dev.path))
@@ -83,13 +96,25 @@ pub fn read(needle: &str) -> Result<DeviceInfo, String> {
         protocol: format!("HID++ {major}.{minor}"),
         gkeys,
         battery,
+        percent,
     })
 }
 
-pub fn spawn(needle: String) -> Receiver<Result<DeviceInfo, String>> {
+pub fn spawn(needle: String) -> Receiver<Report> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
-        let _ = tx.send(read(&needle));
+        let keyboard = read(&needle);
+        let others = batteries()
+            .into_iter()
+            .map(|b| {
+                let logitech = b.manufacturer.as_deref() == Some("Logitech");
+                // Die Tastatur ist schon abgefragt.
+                let shown = keyboard.as_ref().is_ok_and(|k| k.name.eq_ignore_ascii_case(&b.name));
+                let info = (logitech && !shown).then(|| read(&b.name).ok()).flatten();
+                (b, info)
+            })
+            .collect();
+        let _ = tx.send(Report { keyboard, others });
     });
     rx
 }
