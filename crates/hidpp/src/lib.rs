@@ -145,10 +145,7 @@ impl Device {
             }
             if buf[2] == 0xFF && buf.len() > 5 {
                 // HID++-2.0-Fehlerantwort
-                return Err(io::Error::new(
-                    io::ErrorKind::Other,
-                    format!("HID++ Fehlercode 0x{:02x}", buf[5]),
-                ));
+                return Err(io::Error::other(format!("HID++ Fehlercode 0x{:02x}", buf[5])));
             }
             if buf[2] == 0x8F {
                 // HID++-1.0-Fehlerantwort (z. B. ungültiger Geräte-Index am Empfänger)

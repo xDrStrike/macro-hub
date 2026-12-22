@@ -864,11 +864,7 @@ impl eframe::App for App {
                         }
                         ui.painter()
                             .line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, LINE_SOFT));
-                        let font = if sel {
-                            FontId::proportional(14.0)
-                        } else {
-                            FontId::proportional(14.0)
-                        };
+                        let font = FontId::proportional(14.0);
                         ui.painter().text(
                             rect.left_center() + Vec2::new(20.0, 0.0),
                             Align2::LEFT_CENTER,
