@@ -6,9 +6,13 @@ use std::sync::mpsc::{channel, Receiver};
 /// Akkustand eines Funkgeräts, wie ihn der Kernel meldet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Battery {
+    /// Eintrag in sysfs, z. B. "hidpp_battery_1"
+    pub id: String,
     pub name: String,
+    pub manufacturer: Option<String>,
+    /// Zustand laut Kernel, z. B. "Discharging"
+    pub status: Option<String>,
     pub percent: Option<u8>,
-    pub charging: bool,
 }
 
 /// Akkus aller Peripheriegeräte (jeder Hersteller), die ihn dem Kernel melden.
@@ -27,10 +31,13 @@ fn batteries_in(dir: &Path) -> Vec<Battery> {
         .filter(|e| read(&e.path(), "scope").is_ok_and(|s| s == "Device"))
         .map(|e| {
             let p = e.path();
+            let id = e.file_name().to_string_lossy().into_owned();
             Battery {
-                name: read(&p, "model_name").unwrap_or_else(|_| e.file_name().to_string_lossy().into_owned()),
+                name: read(&p, "model_name").unwrap_or_else(|_| id.clone()),
+                manufacturer: read(&p, "manufacturer").ok(),
+                status: read(&p, "status").ok(),
+                id,
                 percent: read(&p, "capacity").ok().and_then(|s| s.parse().ok()),
-                charging: read(&p, "status").is_ok_and(|s| s == "Charging"),
             }
         })
         .collect();
@@ -112,12 +119,17 @@ mod tests {
         entry("BAT0", &[("scope", "System\n"), ("model_name", "Laptop\n")]);
         let got = batteries_in(&dir);
         fs::remove_dir_all(&dir).unwrap();
-        let battery = |name: &str, percent, charging| Battery {
+        let battery = |id: &str, name: &str, percent, status: Option<&str>| Battery {
+            id: id.into(),
             name: name.into(),
+            manufacturer: None,
+            status: status.map(Into::into),
             percent,
-            charging,
         };
-        let expected = vec![battery("Maus", Some(57), true), battery("pad-battery", None, false)];
+        let expected = vec![
+            battery("hidpp_battery_1", "Maus", Some(57), Some("Charging")),
+            battery("pad-battery", "pad-battery", None, None),
+        ];
         assert_eq!(got, expected);
     }
 }
