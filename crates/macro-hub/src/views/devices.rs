@@ -3,7 +3,7 @@ use crate::app::{App, Learn};
 use crate::theme::*;
 use crate::widgets::*;
 use eframe::egui::{self, Color32, FontId, RichText, Stroke, Vec2};
-use macro_hub_core::config::{self, parse_button_list};
+use macro_hub_core::config::{self, is_valid_alias, parse_button_list};
 use macro_hub_core::input::{capture_button, list_input_names};
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -160,7 +160,7 @@ impl App {
             );
         });
         let alias = self.new_alias.trim().to_string();
-        let alias_ok = !alias.is_empty() && alias.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        let alias_ok = is_valid_alias(&alias);
         let free = !self.cfg.devices.contains_key(&alias);
         ui.add_space(8.0);
         ui.horizontal(|ui| {
