@@ -130,8 +130,7 @@ impl App {
         }
         hairline(ui, LINE_SOFT);
         if let Some(a) = remove {
-            self.cfg.devices.remove(&a);
-            self.cfg.bindings.remove(&a);
+            self.cfg.remove_device(&a);
             self.dev_edit.remove(&a);
             if self.device == a {
                 self.device = self.cfg.devices.keys().next().cloned().unwrap_or_default();
