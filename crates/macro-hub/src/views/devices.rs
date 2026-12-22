@@ -3,7 +3,7 @@ use crate::app::{App, Learn};
 use crate::theme::*;
 use crate::widgets::*;
 use eframe::egui::{self, Color32, FontId, RichText, Stroke, Vec2};
-use macro_hub_core::config;
+use macro_hub_core::config::{self, parse_button_list};
 use macro_hub_core::input::{capture_button, list_input_names};
 use std::sync::{atomic::AtomicBool, Arc};
 
@@ -94,11 +94,7 @@ impl App {
                             .hint_text("z. B. KEY_F13, BTN_SIDE"),
                     );
                     if r.changed() {
-                        d.buttons = buf
-                            .split(',')
-                            .map(|b| b.trim().to_uppercase())
-                            .filter(|b| !b.is_empty())
-                            .collect();
+                        d.buttons = parse_button_list(buf);
                         *changed = true;
                     }
                 }
