@@ -80,7 +80,7 @@ impl Triggers {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::engine::Recorder;
     use macro_hub_core::{config, keys::parse_combo};
@@ -92,7 +92,7 @@ mod tests {
     // Nie spawn_missing/reload_into: die würden echte Geräte bzw. die echte Konfiguration öffnen.
 
     /// G1 einmal, G2 solange gehalten, G3 umschalten; G4 ist frei.
-    fn setup() -> (Arc<Shared>, Arc<Mutex<Recorder>>) {
+    pub(crate) fn setup() -> (Arc<Shared>, Arc<Mutex<Recorder>>) {
         let cfg = config::parse(
             r#"
 [macros.einmal]
@@ -114,7 +114,7 @@ G3 = "schalter"
         (Shared::new(cfg, rec.clone()), rec)
     }
 
-    fn until(cond: impl Fn() -> bool) {
+    pub(crate) fn until(cond: impl Fn() -> bool) {
         let end = Instant::now() + Duration::from_secs(5);
         while !cond() {
             assert!(Instant::now() < end, "Zeitüberschreitung");
@@ -126,7 +126,7 @@ G3 = "schalter"
         t.running[button].active.load(Ordering::Relaxed)
     }
 
-    fn presses(rec: &Mutex<Recorder>, key: &str) -> usize {
+    pub(crate) fn presses(rec: &Mutex<Recorder>, key: &str) -> usize {
         let code = parse_combo(key).unwrap()[0];
         let rec = rec.lock().unwrap();
         rec.events.iter().filter(|e| e.1 == code && e.2).count()

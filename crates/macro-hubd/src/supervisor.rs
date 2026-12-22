@@ -75,8 +75,14 @@ pub fn reload_into(shared: &Arc<Shared>) -> Result<usize, String> {
 mod tests {
     use super::*;
     use crate::engine::Recorder;
+    use crate::triggers::tests::{presses, setup, until};
     use macro_hub_core::config::Config;
-    use std::{io, sync::mpsc, sync::Mutex};
+    use std::{
+        io,
+        sync::atomic::{AtomicUsize, Ordering},
+        sync::mpsc,
+        sync::Mutex,
+    };
 
     // Nur Schein-Sitzungen: echte Sitzungen, spawn_missing und reload_into fassen Geräte an.
 
@@ -88,6 +94,56 @@ mod tests {
             let _ = tx.send(());
         });
         rx.recv_timeout(Duration::from_secs(5)).expect("run_device endet nicht");
+    }
+
+    #[test]
+    fn reconnect_keeps_toggles_and_removal_stops_them() {
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        static RELEASED: AtomicUsize = AtomicUsize::new(0);
+        // Erster Aufruf: G2 halten, G3 umschalten, Verbindung verlieren. Danach: verbunden bleiben.
+        let session: Session = |alias, _, shared, triggers| {
+            if CALLS.fetch_add(1, Ordering::SeqCst) == 0 {
+                triggers.handle(shared, alias, "G2", true);
+                triggers.handle(shared, alias, "G3", true);
+                let hook = || {
+                    RELEASED.fetch_add(1, Ordering::SeqCst);
+                };
+                shared.set_release_hook(alias, Box::new(hook));
+            } else {
+                while shared.cfg.read().unwrap().devices.contains_key(alias) {
+                    thread::sleep(Duration::from_millis(1));
+                }
+            }
+            Ok(())
+        };
+        let (shared, rec) = setup();
+        let (tx, rx) = mpsc::channel();
+        let remote = shared.clone();
+        thread::spawn(move || {
+            run_device("g915", &remote, session, Duration::from_millis(1));
+            let _ = tx.send(());
+        });
+        until(|| CALLS.load(Ordering::SeqCst) == 2);
+        // Jeder laufende Makro-Thread hält die Ausgabe: 2 Besitzer ohne Makros.
+        until(|| Arc::strong_count(&rec) == 3);
+        let n = presses(&rec, "c");
+        until(|| presses(&rec, "c") > n + 1);
+        shared.release_all();
+        assert_eq!(RELEASED.load(Ordering::SeqCst), 0);
+        shared.cfg.write().unwrap().devices.remove("g915");
+        rx.recv_timeout(Duration::from_secs(5)).expect("run_device endet nicht");
+        until(|| Arc::strong_count(&rec) == 2);
+    }
+
+    #[test]
+    fn release_hook_is_cleared_before_the_retry_sleep() {
+        let shared = Shared::new(Config::default(), Arc::new(Mutex::new(Recorder::default())));
+        let held = Arc::new(());
+        let captured = held.clone();
+        shared.set_release_hook("g915", Box::new(move || drop(captured.clone())));
+        // Der Thread schläft bis zum Ende des Testlaufs.
+        thread::spawn(move || run_device("g915", &shared, |_, _, _, _| Ok(()), Duration::from_secs(3600)));
+        until(|| Arc::strong_count(&held) == 1);
     }
 
     #[test]
