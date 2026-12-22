@@ -4,21 +4,11 @@ use crate::steps_editor::*;
 use crate::theme::*;
 use crate::widgets::*;
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense, Stroke, Vec2};
-use macro_hub_core::config::{self, Macro, Mode, Step};
+use macro_hub_core::config::{self, Mode};
 
 impl App {
     pub(crate) fn new_macro(&mut self) {
-        let name = config::unique_name(&self.cfg.macros, "Neues Makro");
-        self.cfg.macros.insert(
-            name.clone(),
-            Macro {
-                mode: Mode::Once,
-                steps: vec![Step {
-                    key: Some(String::new()),
-                    ..Default::default()
-                }],
-            },
-        );
+        let name = self.cfg.add_macro();
         self.selected = Some(name);
         self.recording = None;
     }
