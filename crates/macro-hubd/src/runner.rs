@@ -1,6 +1,6 @@
 //! Geräte-Backends (HID++ und evdev) und die gemeinsame Auslöse-Logik für Makros.
 use crate::engine::{self, Output};
-use hidpp::{find_device_by_name, Device};
+use hidpp::{decode_gkey_report, find_device_by_name, Device, FEATURE_GKEY};
 use macro_hub_core::config::{self, Backend, Config, DeviceCfg, Macro, Mode};
 use macro_hub_core::input::InputNodes;
 use macro_hub_core::keys::key_name;
@@ -37,7 +37,7 @@ impl Shared {
     /// G-Tasten wieder freigeben (Software-Modus aus) – bei Beenden des Daemons.
     pub fn release_all(&self) {
         for (dev, gkey) in self.shutdown.lock().unwrap().iter_mut().map(|(_, v)| v) {
-            let _ = dev.send(*gkey, 2, &[0]);
+            let _ = dev.set_gkey_software_mode(*gkey, false);
         }
     }
 }
@@ -176,10 +176,10 @@ fn run_device(alias: &str, shared: &Arc<Shared>, session: Session) {
 fn hidpp_session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &mut Triggers) -> io::Result<()> {
     let mut dev = find_device_by_name(&dcfg.match_name)?;
     let gkey = dev
-        .feature_index(0x8010)?
+        .feature_index(FEATURE_GKEY)?
         .ok_or_else(|| io::Error::other("Feature GKEY nicht unterstützt"))?;
-    let count = dev.call(gkey, 0, &[])?.first().copied().unwrap_or(0);
-    dev.send(gkey, 2, &[1])?; // Software-Modus
+    let count = dev.gkey_count(gkey)?;
+    dev.set_gkey_software_mode(gkey, true)?;
     shared
         .shutdown
         .lock()
@@ -195,13 +195,12 @@ fn hidpp_session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: 
     let mut prev = 0u32;
     loop {
         let r = dev.read_report()?;
-        if r.len() < 8 || r[0] != 0x11 || r[1] != dev.index || r[2] != gkey || r[3] >> 4 != 0 {
+        let Some(mask) = decode_gkey_report(&r, dev.index, gkey) else {
             continue;
-        }
+        };
         if debug {
             eprintln!("[{alias}] gkey-report {:02x?}", &r[..8]);
         }
-        let mask = u32::from_le_bytes([r[4], r[5], r[6], r[7]]);
         let (pressed, released) = (mask & !prev, prev & !mask);
         prev = mask;
         for i in 0..32u32 {

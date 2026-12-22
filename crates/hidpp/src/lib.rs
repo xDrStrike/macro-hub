@@ -1,5 +1,8 @@
 //! Minimaler HID++-2.0-Client über /dev/hidrawN (ohne externe Abhängigkeiten).
 
+mod gkeys;
+pub use gkeys::*;
+
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
@@ -10,12 +13,22 @@ pub const LOGITECH_VID: u16 = 0x046d;
 pub const REPORT_SHORT: u8 = 0x10; // 7 Bytes
 pub const REPORT_LONG: u8 = 0x11; // 20 Bytes
 const SW_ID: u8 = 0x07; // beliebige Software-ID, um eigene Antworten zu erkennen
+pub const WIRED_PID: u16 = 0xc33e; // G915 am Kabel
+pub const FEATURE_DEVICE_NAME: u16 = 0x0005;
+pub const FEATURE_BATTERY_VOLTAGE: u16 = 0x1001;
 
 /// Ein hidraw-Interface mit HID++-Vendor-Collection (Usage Page 0xFF00, Report-ID 0x10).
 #[derive(Debug, Clone)]
 pub struct Node {
     pub path: PathBuf,
     pub pid: u16,
+}
+
+impl Node {
+    /// Per Kabel angeschlossen (kein Funk-Empfänger)?
+    pub fn is_wired(&self) -> bool {
+        self.pid == WIRED_PID
+    }
 }
 
 /// Alle Logitech-hidraw-Interfaces mit HID++-Collection (Kabel-Geräte und Funk-Empfänger).
@@ -55,13 +68,9 @@ pub fn hidpp_nodes() -> io::Result<Vec<Node>> {
 /// dann über Funk-Empfänger (Index 1..=6). Es werden nur Anfragen gesendet, die nichts verändern.
 pub fn find_device_by_name(name_part: &str) -> io::Result<Device> {
     let mut nodes = hidpp_nodes()?;
-    nodes.sort_by_key(|n| n.pid != 0xc33e); // Kabelgeräte zuerst
+    nodes.sort_by_key(|n| !n.is_wired()); // Kabelgeräte zuerst
     for node in nodes {
-        let indices: Vec<u8> = if node.pid == 0xc33e {
-            vec![0xff]
-        } else {
-            (1..=6).collect()
-        };
+        let indices: Vec<u8> = if node.is_wired() { vec![0xff] } else { (1..=6).collect() };
         for idx in indices {
             let Ok(mut dev) = Device::open(&node.path, idx) else {
                 continue;
@@ -181,10 +190,22 @@ impl Device {
         Ok(Some(buf[..n].to_vec()))
     }
 
+    /// HID++-Protokollversion (Haupt-, Nebenversion).
+    pub fn protocol_version(&mut self) -> io::Result<(u8, u8)> {
+        let r = self.call(0x00, 1, &[])?;
+        Ok((r[0], r[1]))
+    }
+
+    /// Akkuspannung in mV und Flag-Byte; `index` gehört zu Feature 0x1001.
+    pub fn battery_voltage(&mut self, index: u8) -> io::Result<(u16, u8)> {
+        let r = self.call(index, 0, &[])?;
+        Ok((u16::from_be_bytes([r[0], r[1]]), r[2]))
+    }
+
     /// Gerätename über Feature 0x0005 (DEVICE_NAME).
     pub fn device_name(&mut self) -> io::Result<String> {
         let idx = self
-            .feature_index(0x0005)?
+            .feature_index(FEATURE_DEVICE_NAME)?
             .ok_or_else(|| io::Error::other("kein DEVICE_NAME"))?;
         let len = self.call(idx, 0, &[])?[0] as usize;
         let mut name = Vec::new();
