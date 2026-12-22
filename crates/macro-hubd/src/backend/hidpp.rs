@@ -2,7 +2,10 @@
 use super::still_configured;
 use crate::shared::Shared;
 use crate::triggers::Triggers;
-use ::hidpp::{decode_gkey_report, find_device_by_name, find_wired_by_name, FEATURE_GKEY};
+use ::hidpp::{
+    decode_gkey_report, find_device_by_name, find_wired_by_name, is_reconnect_report, FEATURE_GKEY,
+    FEATURE_WIRELESS_STATUS,
+};
 use macro_hub_core::config::DeviceCfg;
 use std::{
     io,
@@ -12,6 +15,9 @@ use std::{
 
 /// So oft wird bei Funkverbindung nachgesehen, ob die Tastatur inzwischen am Kabel hängt.
 const WIRED_CHECK: Duration = Duration::from_secs(3);
+/// Nach einer neuen Funkverbindung ein zweites Mal einschalten: Direkt nach dem Aufwachen kann
+/// die erste Anfrage untergehen.
+const REAPPLY_AFTER: Duration = Duration::from_secs(2);
 
 pub fn session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &mut Triggers) -> io::Result<()> {
     let mut dev = find_device_by_name(&dcfg.match_name)?;
@@ -19,6 +25,7 @@ pub fn session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &m
         .feature_index(FEATURE_GKEY)?
         .ok_or_else(|| io::Error::other("Feature GKEY nicht unterstützt"))?;
     let count = dev.gkey_count(gkey)?;
+    let wireless_status = dev.feature_index(FEATURE_WIRELESS_STATUS)?;
     dev.set_gkey_software_mode(gkey, true)?;
     let mut release = dev.try_clone()?;
     let hook = move || {
@@ -34,6 +41,7 @@ pub fn session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &m
     let debug = std::env::var_os("MACROHUB_DEBUG").is_some();
     let mut prev = 0u32;
     let mut last_check = Instant::now();
+    let mut reapply_at: Option<Instant> = None;
     loop {
         if !still_configured(shared, alias, dcfg) {
             dev.set_gkey_software_mode(gkey, false)?;
@@ -47,9 +55,23 @@ pub fn session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &m
             }
             last_check = Instant::now();
         }
+        if reapply_at.is_some_and(|t| Instant::now() >= t) {
+            dev.set_gkey_software_mode(gkey, true)?;
+            reapply_at = None;
+        }
         let Some(r) = dev.read_timeout(Duration::from_millis(500))? else {
             continue;
         };
+        if is_reconnect_report(&r, dev.index, wireless_status) {
+            if reapply_at.is_none() {
+                println!("[{alias}] Tastatur neu verbunden, G-Tasten wieder einschalten");
+            }
+            dev.set_gkey_software_mode(gkey, true)?;
+            reapply_at = Some(Instant::now() + REAPPLY_AFTER);
+            triggers.stop_held(false);
+            prev = 0;
+            continue;
+        }
         let Some(mask) = decode_gkey_report(&r, dev.index, gkey) else {
             continue;
         };
