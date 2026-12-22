@@ -29,15 +29,9 @@ fn name_matches(name: &str, lowercased_needle: &str) -> bool {
     name.to_lowercase().contains(lowercased_needle)
 }
 
-/// Alle Eingabe-Knoten, deren Name passt (ein Gerät hat oft mehrere: Tastatur, Maus, ...).
-/// Gesucht wird nur in sysfs. Eigene virtuelle Geräte ("macro-hub …") sind ausgenommen,
-/// damit keine Rückkopplung entsteht.
-pub fn find_input_nodes(name_part: &str) -> Vec<(PathBuf, String)> {
-    let needle = name_part.trim().to_lowercase();
-    if needle.is_empty() {
-        return Vec::new();
-    }
-    let mut found: Vec<(PathBuf, String)> = fs::read_dir("/sys/class/input")
+/// (Knoten in /dev/input, getrimmter Name) aller Eingabegeräte, nur aus sysfs gelesen.
+fn sysfs_inputs() -> impl Iterator<Item = (PathBuf, String)> {
+    fs::read_dir("/sys/class/input")
         .into_iter()
         .flatten()
         .flatten()
@@ -49,6 +43,17 @@ pub fn find_input_nodes(name_part: &str) -> Vec<(PathBuf, String)> {
                 .to_string();
             Some((PathBuf::from("/dev/input").join(e.file_name()), name))
         })
+}
+
+/// Alle Eingabe-Knoten, deren Name passt (ein Gerät hat oft mehrere: Tastatur, Maus, ...).
+/// Gesucht wird nur in sysfs. Eigene virtuelle Geräte ("macro-hub …") sind ausgenommen,
+/// damit keine Rückkopplung entsteht.
+pub fn find_input_nodes(name_part: &str) -> Vec<(PathBuf, String)> {
+    let needle = name_part.trim().to_lowercase();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let mut found: Vec<(PathBuf, String)> = sysfs_inputs()
         .filter(|(_, n)| !is_own_device(n) && name_matches(n, &needle))
         .collect();
     found.sort();
@@ -150,13 +155,8 @@ pub fn capture_button(
 
 /// Namen aller Eingabegeräte (nur aus sysfs gelesen, es wird nichts geöffnet).
 pub fn list_input_names() -> Vec<String> {
-    let mut names: Vec<String> = fs::read_dir("/sys/class/input")
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with("event"))
-        .filter_map(|e| fs::read_to_string(e.path().join("device/name")).ok())
-        .map(|n| n.trim().to_string())
+    let mut names: Vec<String> = sysfs_inputs()
+        .map(|(_, n)| n)
         .filter(|n| !n.is_empty() && !is_own_device(n))
         .collect();
     names.sort();
