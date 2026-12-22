@@ -17,9 +17,10 @@ impl Device {
 }
 
 /// Tastenmaske aus einem G-Tasten-Report (Bit 0 = G1), `None` für alle anderen Reports.
+/// Events tragen Funktion und Software-ID 0; Antworten auf Abfragen (auch anderer Programme) nicht.
 pub fn decode_gkey_report(report: &[u8], device_index: u8, feature_index: u8) -> Option<u32> {
     let r = report;
-    if r.len() < 8 || r[0] != 0x11 || r[1] != device_index || r[2] != feature_index || r[3] >> 4 != 0 {
+    if r.len() < 8 || r[0] != 0x11 || r[1] != device_index || r[2] != feature_index || r[3] != 0 {
         return None;
     }
     Some(u32::from_le_bytes([r[4], r[5], r[6], r[7]]))
@@ -45,17 +46,17 @@ mod tests {
         assert_eq!(decode_gkey_report(&REPORT[..7], 0xff, 0x0a), None);
         assert_eq!(decode_gkey_report(&REPORT, 0x01, 0x0a), None);
         assert_eq!(decode_gkey_report(&REPORT, 0xff, 0x0b), None);
-        for (i, v) in [(0, 0x10), (3, 0x10)] {
+        for (i, v) in [(0, 0x10), (3, 0x10), (3, 0x07)] {
             let mut r = REPORT;
             r[i] = v;
             assert_eq!(decode_gkey_report(&r, 0xff, 0x0a), None);
         }
     }
 
-    /// Hält den vermuteten Fehler 1 fest: die getCount-Antwort (Software-ID 7) gilt als Tastenmaske.
+    /// Die Status-Seite fragt getCount ab; die Antwort darf nicht als G1+G3 gelten.
     #[test]
-    fn get_count_reply_is_taken_as_mask() {
+    fn get_count_reply_is_not_a_key_press() {
         let reply = [0x11, 0xff, 0x0a, 0x07, 0x05, 0x00, 0x00, 0x00];
-        assert_eq!(decode_gkey_report(&reply, 0xff, 0x0a), Some(5));
+        assert_eq!(decode_gkey_report(&reply, 0xff, 0x0a), None);
     }
 }
