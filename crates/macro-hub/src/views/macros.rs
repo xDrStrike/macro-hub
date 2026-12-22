@@ -4,7 +4,7 @@ use crate::steps_editor::*;
 use crate::theme::*;
 use crate::widgets::*;
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense, Stroke, Vec2};
-use macro_hub_core::config::{self, Mode};
+use macro_hub_core::config::{self, Mode, RenameError};
 
 impl App {
     pub(crate) fn new_macro(&mut self) {
@@ -71,25 +71,15 @@ impl App {
         let wanted = self.rename_buf.trim().to_string();
         let mut name_err: Option<&str> = None;
         if wanted != name {
-            if wanted.is_empty() {
-                name_err = Some("Der Name darf nicht leer sein.");
-            } else if self.cfg.macros.contains_key(&wanted) {
-                name_err = Some("Dieser Name ist schon vergeben.");
-            } else {
-                if let Some(m) = self.cfg.macros.remove(&name) {
-                    self.cfg.macros.insert(wanted.clone(), m);
+            match self.cfg.rename_macro(&name, &wanted) {
+                Ok(()) => {
+                    self.selected = Some(wanted.clone());
+                    self.rename_for = Some(wanted.clone());
+                    name = wanted;
+                    *changed = true;
                 }
-                for b in self.cfg.bindings.values_mut() {
-                    for v in b.values_mut() {
-                        if *v == name {
-                            *v = wanted.clone();
-                        }
-                    }
-                }
-                self.selected = Some(wanted.clone());
-                self.rename_for = Some(wanted.clone());
-                name = wanted;
-                *changed = true;
+                Err(RenameError::Empty) => name_err = Some("Der Name darf nicht leer sein."),
+                Err(RenameError::Taken) => name_err = Some("Dieser Name ist schon vergeben."),
             }
         }
         if let Some(e) = name_err {
