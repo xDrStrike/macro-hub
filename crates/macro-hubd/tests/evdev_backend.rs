@@ -1,4 +1,4 @@
-//! Braucht /dev/uinput (Gruppe `input`): `cargo test -p macro-hubd -- --ignored`
+//! Braucht /dev/uinput (Gruppe `input`): `cargo test --workspace -- --ignored`
 //! Erzeugt ein Wegwerf-Eingabegerät und prüft, dass nur gebundene Tasten Makros auslösen.
 use evdev::{uinput::VirtualDevice, AttributeSet, EventType, KeyCode, KeyEvent};
 use macro_hub_core::{config, input::find_input_nodes};

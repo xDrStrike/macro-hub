@@ -4,12 +4,26 @@ Makros für Tastaturen und Mäuse unter Linux, in Rust. Entstanden als G-Hub-Ers
 
 ## Stand
 - `crates/hidpp`: minimaler HID++-2.0-Client über `/dev/hidraw` (keine externen Abhängigkeiten)
+- `crates/macro-hub-core`: Konfiguration, Tastennamen und Lesen der Eingabegeräte, gemeinsam für Daemon und GUI
+- `crates/macro-hubd`: der Daemon
+- `crates/macro-hub`: die GUI
 - `cargo run --example probe`: prüft, ob GKEY/MKEYS/MR-Features erreichbar sind
 
 ## Plan
 1. G-Tasten per HID++ (Feature 0x8010) in den Software-Modus schalten und Events lesen
 2. Daemon `macro-hubd`: Makros aus TOML per uinput ausführen (systemd-User-Service)
 3. GUI zum Erstellen der Makros
+
+## Architektur
+Abhängigkeiten: `macro-hubd` und `macro-hub` nutzen `macro-hub-core` und `hidpp`; die GUI hängt nicht vom Daemon ab.
+
+- `macro-hub-core`: `config/` (Datenmodell, Änderungen, altes Format, Prüfung, Datei), `keys` (Tastennamen),
+  `input` (evdev-Geräte lesen, Tastenerkennung)
+- `hidpp`: Transport und Gerätesuche in `lib.rs`, G-Tasten in `gkeys.rs`
+- `macro-hubd`: `engine` (Schritte ausführen über `OutputSink`, uinput), `triggers` (Modi je Taste),
+  `supervisor` (ein Thread je Gerät, Neuverbinden, Neuladen), `backend/` (`hidpp`, `evdev`), `shared` (geteilter Zustand)
+- `macro-hub`: `app` (Zustand und Ablauf eines Frames), `views/` (Seiten und Leisten), `widgets`,
+  `steps_editor`, `theme`, `daemon` (systemd), `device` (Geräteabfrage)
 
 ## Protokoll-Notizen (G915, USB, Device-Index 0xff)
 - HID++-Node: hidraw-Interface mit Usage Page 0xFF00 und Report-ID 0x10
@@ -53,4 +67,4 @@ Makros sind von Geräten getrennt. Die Datei kennt drei Teile:
 
 Das evdev-Backend liest nur mit und sperrt das Gerät nicht: Die Taste wirkt zusätzlich weiter in Programmen.
 Es werden nur Geräte geöffnet, die in `devices` stehen. `macro-hubd --check` prüft die Datei ohne Hardware.
-Tests: `cargo test --workspace`; der uinput-Test mit Wegwerf-Gerät: `cargo test -p macro-hubd -- --ignored`.
+Tests: `cargo test --workspace`; die uinput-Tests mit Wegwerf-Gerät: `cargo test --workspace -- --ignored`.
