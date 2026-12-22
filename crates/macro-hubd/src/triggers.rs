@@ -25,14 +25,7 @@ pub struct Triggers {
 
 impl Triggers {
     pub fn handle(&mut self, shared: &Arc<Shared>, alias: &str, button: &str, pressed: bool) {
-        let m: Option<Macro> = {
-            let cfg = shared.cfg.read().unwrap();
-            cfg.bindings
-                .get(alias)
-                .and_then(|b| b.get(button))
-                .and_then(|n| cfg.macros.get(n))
-                .cloned()
-        };
+        let m: Option<Macro> = shared.cfg.read().unwrap().bound_macro(alias, button).cloned();
         let Some(m) = m else { return };
         if pressed {
             self.press(shared, button, m);

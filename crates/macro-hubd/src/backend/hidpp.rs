@@ -12,11 +12,11 @@ pub fn session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &m
         .ok_or_else(|| io::Error::other("Feature GKEY nicht unterstützt"))?;
     let count = dev.gkey_count(gkey)?;
     dev.set_gkey_software_mode(gkey, true)?;
-    shared
-        .shutdown
-        .lock()
-        .unwrap()
-        .insert(alias.to_string(), (dev.try_clone()?, gkey));
+    let mut release = dev.try_clone()?;
+    let hook = move || {
+        let _ = release.set_gkey_software_mode(gkey, false);
+    };
+    shared.set_release_hook(alias, Box::new(hook));
     println!(
         "[{alias}] Verbunden: {} (Index {}), {count} G-Tasten aktiv",
         dev.path.display(),
@@ -33,17 +33,42 @@ pub fn session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &m
         if debug {
             eprintln!("[{alias}] gkey-report {:02x?}", &r[..8]);
         }
-        let (pressed, released) = (mask & !prev, prev & !mask);
-        prev = mask;
-        for i in 0..32u32 {
-            let bit = 1u32 << i;
-            let name = format!("G{}", i + 1);
-            if pressed & bit != 0 {
-                triggers.handle(shared, alias, &name, true);
-            }
-            if released & bit != 0 {
-                triggers.handle(shared, alias, &name, false);
-            }
+        for (bit, pressed) in transitions(prev, mask) {
+            triggers.handle(shared, alias, &format!("G{}", bit + 1), pressed);
         }
+        prev = mask;
+    }
+}
+
+/// Flanken zwischen zwei Tastenmasken als (Bit ab 0, gedrückt), aufsteigend nach Bit.
+fn transitions(prev: u32, mask: u32) -> Vec<(u32, bool)> {
+    let (pressed, released) = (mask & !prev, prev & !mask);
+    let mut edges = Vec::new();
+    for i in 0..32u32 {
+        let bit = 1u32 << i;
+        if pressed & bit != 0 {
+            edges.push((i, true));
+        }
+        if released & bit != 0 {
+            edges.push((i, false));
+        }
+    }
+    edges
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transitions_are_ascending_with_direction() {
+        assert_eq!(transitions(0, 0), vec![]);
+        assert_eq!(transitions(5, 5), vec![]);
+        assert_eq!(transitions(0, 0b101), vec![(0, true), (2, true)]);
+        assert_eq!(
+            transitions(0b0110, 0x8000_0003),
+            vec![(0, true), (2, false), (31, true)]
+        );
+        assert_eq!(transitions(0x8000_0000, 0), vec![(31, false)]);
     }
 }
