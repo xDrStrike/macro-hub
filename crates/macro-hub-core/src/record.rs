@@ -1,5 +1,5 @@
 //! Aus aufgenommenen Tastenereignissen Makro-Schritte bauen.
-use crate::config::{Step, DEFAULT_HOLD_MS};
+use crate::config::{Action, Step, DEFAULT_HOLD_MS};
 use evdev::KeyCode;
 
 #[derive(Debug, Clone, Copy)]
@@ -10,20 +10,10 @@ pub struct Stroke {
     pub at_ms: u64,
 }
 
-#[derive(Debug, Default)]
-pub struct Recorded {
-    pub steps: Vec<Step>,
-    /// Zwei Tasten waren deutlich gleichzeitig gedrückt; das kann ein Makro nicht abbilden.
-    pub overlapped: bool,
-}
-
 /// Kürzer hält der Daemon keine Taste.
 const HOLD_MIN_MS: u64 = 12;
 /// Kürzere Lücken werden nicht als Pause übernommen.
 const DELAY_FROM_MS: u64 = 30;
-/// Ab so langer gemeinsamer Zeit ist es mehr als schnelles Tippen.
-const OVERLAP_FROM_MS: u64 = 200;
-
 fn is_modifier(code: KeyCode) -> bool {
     [
         KeyCode::KEY_LEFTCTRL,
@@ -62,17 +52,74 @@ struct Held {
     used: bool,
 }
 
-/// Jede normale Taste wird ein Schritt samt gehaltener Modifier; ein Modifier allein zählt, wenn er
-/// unbenutzt losgelassen wird. Mit `with_times` werden Lücken zu Pausen und die Haltezeit zu `hold_ms`.
-pub fn to_steps(strokes: &[Stroke], with_times: bool) -> Recorded {
-    let mut out = Recorded::default();
-    let mut held: Vec<Held> = Vec::new();
-    let mut last_release: Option<u64> = None;
+/// Aufeinanderfolgende Tasten werden Antippen; Modifier davor gehören dazu ("ctrl+c").
+/// Überschneiden sich zwei normale Tasten, wird jedes Drücken und Loslassen einzeln übernommen.
+/// Mit `with_times` werden auch Pausen und Haltezeiten übernommen.
+pub fn to_steps(strokes: &[Stroke], with_times: bool) -> Vec<Step> {
+    let mut steps = Vec::new();
+    let mut last_release = None;
+    for group in groups(strokes) {
+        if overlaps(&group) {
+            exact(&mut steps, &group, last_release, with_times);
+        } else {
+            taps(&mut steps, &group, last_release, with_times);
+        }
+        last_release = group.iter().rev().find(|s| !s.down).map(|s| s.at_ms).or(last_release);
+    }
+    steps
+}
+
+/// Abschnitte, in denen durchgehend mindestens eine Taste gedrückt ist. Doppeltes Drücken und
+/// Loslassen ohne Drücken (vor Beginn der Aufnahme) fällt weg.
+fn groups(strokes: &[Stroke]) -> Vec<Vec<Stroke>> {
+    let mut out = Vec::new();
+    let mut group = Vec::new();
+    let mut down: Vec<KeyCode> = Vec::new();
     for s in strokes {
+        if s.down == down.contains(&s.code) {
+            continue;
+        }
         if s.down {
-            if held.iter().any(|h| h.code == s.code) {
-                continue;
-            }
+            down.push(s.code);
+        } else {
+            down.retain(|c| *c != s.code);
+        }
+        group.push(*s);
+        if down.is_empty() {
+            out.push(std::mem::take(&mut group));
+        }
+    }
+    if !group.is_empty() {
+        out.push(group);
+    }
+    out
+}
+
+fn overlaps(group: &[Stroke]) -> bool {
+    let mut down = 0;
+    group.iter().filter(|s| !is_modifier(s.code)).any(|s| {
+        down += if s.down { 1 } else { -1 };
+        down > 1
+    })
+}
+
+fn exact(steps: &mut Vec<Step>, group: &[Stroke], last_release: Option<u64>, with_times: bool) {
+    let mut last = last_release;
+    for s in group {
+        pause(steps, last, s.at_ms, with_times);
+        let action = if s.down { Action::Press } else { Action::Release };
+        steps.push(Step {
+            action: Some(action),
+            ..key_step(&[combo_name(s.code)])
+        });
+        last = Some(s.at_ms);
+    }
+}
+
+fn taps(steps: &mut Vec<Step>, group: &[Stroke], mut last_release: Option<u64>, with_times: bool) {
+    let mut held: Vec<Held> = Vec::new();
+    for s in group {
+        if s.down {
             if is_modifier(s.code) {
                 held.push(Held {
                     code: s.code,
@@ -82,58 +129,45 @@ pub fn to_steps(strokes: &[Stroke], with_times: bool) -> Recorded {
                 });
                 continue;
             }
-            let others_down = held.iter().any(|h| !is_modifier(h.code));
-            if !others_down {
-                pause(&mut out.steps, last_release, s.at_ms, with_times);
-            }
+            pause(steps, last_release, s.at_ms, with_times);
             let mut names: Vec<String> = Vec::new();
             for h in held.iter_mut().filter(|h| is_modifier(h.code)) {
                 h.used = true;
                 names.push(combo_name(h.code));
             }
             names.push(combo_name(s.code));
-            out.steps.push(key_step(&names));
+            steps.push(key_step(&names));
             held.push(Held {
                 code: s.code,
                 since: s.at_ms,
-                step: Some(out.steps.len() - 1),
+                step: Some(steps.len() - 1),
                 used: true,
             });
         } else {
             let Some(pos) = held.iter().position(|h| h.code == s.code) else {
-                continue; // Drücken vor Beginn der Aufnahme
+                continue;
             };
             let key = held.remove(pos);
             let step = match key.step {
                 Some(i) => i,
-                None if key.used => {
-                    continue;
-                }
+                None if key.used => continue,
                 None => {
-                    pause(&mut out.steps, last_release, key.since, with_times);
+                    pause(steps, last_release, key.since, with_times);
                     let mut names: Vec<String> = held.iter().map(|h| combo_name(h.code)).collect();
                     held.iter_mut().for_each(|h| h.used = true);
                     names.push(combo_name(key.code));
-                    out.steps.push(key_step(&names));
-                    out.steps.len() - 1
+                    steps.push(key_step(&names));
+                    steps.len() - 1
                 }
             };
-            let duration = s.at_ms.saturating_sub(key.since);
             if with_times {
-                let hold = round10(duration).max(HOLD_MIN_MS);
+                let hold = round10(s.at_ms.saturating_sub(key.since)).max(HOLD_MIN_MS);
                 // Der Standardwert wird nicht gespeichert.
-                out.steps[step].hold_ms = (hold != DEFAULT_HOLD_MS).then_some(hold);
+                steps[step].hold_ms = (hold != DEFAULT_HOLD_MS).then_some(hold);
             }
-            out.overlapped |= held.iter().any(|h| {
-                !is_modifier(h.code)
-                    && !is_modifier(key.code)
-                    && s.at_ms >= h.since + OVERLAP_FROM_MS
-                    && h.since > key.since
-            });
             last_release = Some(s.at_ms);
         }
     }
-    out
 }
 
 fn key_step(names: &[String]) -> Step {
@@ -160,7 +194,7 @@ mod tests {
     use crate::keys::parse_combo;
     use KeyCode as K;
 
-    fn run(events: &[(KeyCode, bool, u64)], with_times: bool) -> Recorded {
+    fn run(events: &[(KeyCode, bool, u64)], with_times: bool) -> Vec<Step> {
         let strokes: Vec<Stroke> = events
             .iter()
             .map(|&(code, down, at_ms)| Stroke { code, down, at_ms })
@@ -169,10 +203,13 @@ mod tests {
     }
 
     /// "a", "ctrl+c", "~500" (Pause), "f@900" (gehalten)
-    fn short(r: &Recorded) -> Vec<String> {
-        r.steps
+    /// "+w" drücken, "-w" loslassen
+    fn short(steps: &[Step]) -> Vec<String> {
+        steps
             .iter()
             .map(|s| match (&s.key, s.delay_ms, s.hold_ms) {
+                (Some(k), ..) if s.action == Some(Action::Press) => format!("+{k}"),
+                (Some(k), ..) if s.action == Some(Action::Release) => format!("-{k}"),
                 (Some(k), _, Some(h)) => format!("{k}@{h}"),
                 (Some(k), _, None) => k.clone(),
                 (None, d, _) => format!("~{}", d.unwrap()),
@@ -210,33 +247,28 @@ mod tests {
     }
 
     #[test]
-    fn rollover_is_two_keys_and_hold_is_kept() {
-        let fast = [
+    fn keys_one_after_another_stay_taps() {
+        let events = [
             (K::KEY_A, true, 0),
-            (K::KEY_B, true, 40),
             (K::KEY_A, false, 60),
-            (K::KEY_B, false, 100),
-            (K::KEY_F, true, 400),
-            (K::KEY_F, false, 1304),
+            (K::KEY_F, true, 360),
+            (K::KEY_F, false, 1264),
         ];
-        let r = run(&fast, true);
-        assert_eq!(short(&r), ["a@60", "b@60", "~300", "f@900"]);
-        assert!(!r.overlapped);
-        assert_eq!(short(&run(&fast, false)), ["a", "b", "f"]);
+        assert_eq!(short(&run(&events, true)), ["a@60", "~300", "f@900"]);
+        assert_eq!(short(&run(&events, false)), ["a", "f"]);
     }
 
     #[test]
-    fn real_overlap_is_reported() {
-        let r = run(
-            &[
-                (K::KEY_W, true, 0),
-                (K::KEY_E, true, 500),
-                (K::KEY_W, false, 900),
-                (K::KEY_E, false, 950),
-            ],
-            true,
-        );
-        assert!(r.overlapped);
+    fn keys_held_together_are_recorded_exactly() {
+        let events = [
+            (K::KEY_W, true, 0),
+            (K::KEY_S, true, 10),
+            (K::KEY_W, false, 60),
+            (K::KEY_S, false, 70),
+            (K::KEY_A, true, 370),
+            (K::KEY_A, false, 420),
+        ];
+        assert_eq!(short(&run(&events, true)), ["+w", "+s", "~50", "-w", "-s", "~300", "a"]);
     }
 
     #[test]

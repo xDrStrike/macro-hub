@@ -248,13 +248,10 @@ impl App {
         if seq.strokes.len() > before {
             let recorded = to_steps(&seq.strokes, self.record_times);
             if let Some(m) = self.cfg.macros.get_mut(&seq.macro_name) {
-                if !recorded.steps.is_empty() {
-                    m.steps = seq.base.iter().cloned().chain(recorded.steps).collect();
+                if !recorded.is_empty() {
+                    m.steps = seq.base.iter().cloned().chain(recorded).collect();
                     *changed = true;
                 }
-            }
-            if recorded.overlapped {
-                self.status = "Achtung: gleichzeitig gehaltene Tasten werden nacheinander gespielt.".into();
             }
         }
         match stop {
