@@ -200,9 +200,9 @@ fn unknown_tables_are_ignored_but_unknown_fields_are_not() {
 #[test]
 fn validation_error_strings_are_exact() {
     const NONE: &str =
-        "Step { key: None, click: None, count: None, hold_ms: None, delay_ms: None, repeat: None, steps: None }";
+        "Step { key: None, click: None, count: None, action: None, hold_ms: None, delay_ms: None, repeat: None, steps: None }";
     const TWO: &str =
-        "Step { key: Some(\"a\"), click: None, count: None, hold_ms: None, delay_ms: Some(1), repeat: None, steps: None }";
+        "Step { key: Some(\"a\"), click: None, count: None, action: None, hold_ms: None, delay_ms: Some(1), repeat: None, steps: None }";
     let kinds = |s: &str| format!("Makro 'A': Schritt {s}: genau eines von key/click/delay_ms/repeat angeben");
     let step = |s: &str| format!("[macros.A]\nsteps = [ {s} ]\n");
     for (input, expected) in [

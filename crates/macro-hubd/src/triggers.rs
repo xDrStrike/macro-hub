@@ -65,8 +65,10 @@ impl Triggers {
         );
         let out = shared.out.clone();
         thread::spawn(move || {
+            // Gedrücktes bleibt über Wiederholungen hinweg unten und wird am Ende losgelassen.
+            let mut held = engine::Held::new();
             loop {
-                if let Err(e) = engine::run_steps(&m.steps, &out, &stop) {
+                if let Err(e) = engine::run_steps(&m.steps, &out, &stop, &mut held) {
                     eprintln!("Makro-Fehler: {e}");
                     break;
                 }
@@ -74,6 +76,7 @@ impl Triggers {
                     break;
                 }
             }
+            engine::release_held(&mut held, &out);
             active.store(false, Ordering::Relaxed);
         });
     }
@@ -204,5 +207,28 @@ G3 = "schalter"
         assert!(active(&t, "G2"));
         t.stop_held(true);
         until(|| !active(&t, "G2"));
+    }
+
+    #[test]
+    fn stopping_releases_keys_left_down() {
+        let cfg = config::parse(
+            r#"
+[macros.halten]
+mode = "while_held"
+steps = [ { key = "w", action = "press" }, { delay_ms = 5 } ]
+[bindings.g915]
+G2 = "halten"
+"#,
+        )
+        .unwrap();
+        let rec = Arc::new(Mutex::new(Recorder::default()));
+        let shared = Shared::new(cfg, rec.clone());
+        let mut t = Triggers::default();
+        t.handle(&shared, "g915", "G2", true);
+        until(|| presses(&rec, "w") >= 2);
+        t.handle(&shared, "g915", "G2", false);
+        until(|| !active(&t, "G2"));
+        let last = *rec.lock().unwrap().events.last().unwrap();
+        assert!(!last.2, "w blieb gedrückt");
     }
 }
