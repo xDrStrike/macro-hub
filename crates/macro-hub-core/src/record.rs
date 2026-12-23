@@ -105,8 +105,17 @@ fn overlaps(group: &[Stroke]) -> bool {
 
 fn exact(steps: &mut Vec<Step>, group: &[Stroke], last_release: Option<u64>, with_times: bool) {
     let mut last = last_release;
+    let mut pressing = false;
     for s in group {
         pause(steps, last, s.at_ms, with_times);
+        // Ohne Zeiten bleibt das Gedrückte so lange unten wie bei einem Antippen.
+        if !with_times && pressing && !s.down {
+            steps.push(Step {
+                delay_ms: Some(DEFAULT_HOLD_MS),
+                ..Default::default()
+            });
+        }
+        pressing = s.down;
         let action = if s.down { Action::Press } else { Action::Release };
         steps.push(Step {
             action: Some(action),
@@ -269,6 +278,7 @@ mod tests {
             (K::KEY_A, false, 420),
         ];
         assert_eq!(short(&run(&events, true)), ["+w", "+s", "~50", "-w", "-s", "~300", "a"]);
+        assert_eq!(short(&run(&events, false)), ["+w", "+s", "~50", "-w", "-s", "a"]);
     }
 
     #[test]
