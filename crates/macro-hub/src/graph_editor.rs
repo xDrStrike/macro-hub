@@ -7,9 +7,32 @@ use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use macro_hub_core::config::{Mode, Step, DEFAULT_HOLD_MS};
 use macro_hub_core::keys::parse_combo;
 
+/// Beschriftung der physischen Taste `name` auf einem deutschen Layout, wo sie abweicht.
+fn german_key(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "y" => "Z",
+        "z" => "Y",
+        "minus" => "ß",
+        "equal" => "´",
+        "leftbrace" => "Ü",
+        "rightbrace" => "+",
+        "semicolon" => "Ö",
+        "apostrophe" => "Ä",
+        "grave" => "^",
+        "backslash" => "#",
+        "102nd" => "<",
+        "slash" => "-",
+        _ => return None,
+    })
+}
+
 /// Beschriftung einer Taste, wie sie auf deutschen Tastaturen steht.
-fn key_label(name: &str) -> String {
-    match name.trim().to_lowercase().as_str() {
+fn key_label(name: &str, german: bool) -> String {
+    let name = name.trim().to_lowercase();
+    if let Some(label) = german_key(&name).filter(|_| german) {
+        return label.into();
+    }
+    match name.as_str() {
         "ctrl" | "control" | "leftctrl" | "rightctrl" => "STRG".into(),
         "shift" | "leftshift" | "rightshift" => "UMSCHALT".into(),
         "alt" | "leftalt" => "ALT".into(),
@@ -60,7 +83,7 @@ enum Chip {
 }
 
 /// Kacheln, die einen Schritt darstellen.
-fn chips(step: &Step, show_press_release: bool) -> Vec<Chip> {
+fn chips(step: &Step, show_press_release: bool, german: bool) -> Vec<Chip> {
     if let Some(ms) = step.delay_ms {
         return vec![Chip::Note(format!("{ms} ms"))];
     }
@@ -70,7 +93,7 @@ fn chips(step: &Step, show_press_release: bool) -> Vec<Chip> {
     }
     let names: Vec<String> = match (&step.key, &step.click) {
         (_, Some(button)) => vec![click_label(button).to_string()],
-        (Some(key), None) if parse_combo(key).is_ok() => key.split('+').map(key_label).collect(),
+        (Some(key), None) if parse_combo(key).is_ok() => key.split('+').map(|k| key_label(k, german)).collect(),
         (Some(key), None) if key.trim().is_empty() => return vec![Chip::Invalid("TASTE?".into())],
         (key, None) => return vec![Chip::Invalid(key.clone().unwrap_or_default())],
     };
@@ -166,10 +189,12 @@ pub(crate) fn mode_tile(ui: &mut egui::Ui, mode: Mode, selected: bool, accent: C
                     c + Vec2::new(a.cos(), a.sin()) * 9.0
                 })
                 .collect::<Vec<_>>();
-            let tail = points[0];
+            let end = points[points.len() - 1];
+            let dir = (end - points[points.len() - 2]).normalized();
             painter.add(egui::Shape::line(points, line));
-            painter.line_segment([tail, tail + Vec2::new(1.0, -6.0)], line);
-            painter.line_segment([tail, tail + Vec2::new(-6.0, -1.0)], line);
+            for side in [dir.rot90(), -dir.rot90()] {
+                painter.line_segment([end + dir * 2.0, end - dir * 4.0 + side * 4.0], line);
+            }
             "Wiederholen, solange gehalten"
         }
         Mode::Toggle => {
@@ -189,6 +214,7 @@ pub(crate) struct Graph<'a> {
     pub(crate) changed: &'a mut bool,
     pub(crate) accent: Color32,
     pub(crate) show_press_release: bool,
+    pub(crate) german: bool,
 }
 
 fn record_id(path: &[usize]) -> egui::Id {
@@ -211,7 +237,7 @@ impl Graph<'_> {
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
             for (i, step) in steps.iter().enumerate() {
                 let sel = selected.is_some_and(|(s, _)| s == i);
-                for c in chips(step, self.show_press_release) {
+                for c in chips(step, self.show_press_release, self.german) {
                     if chip(ui, &c, sel, self.accent).clicked() {
                         clicked = Some(i);
                     }
@@ -355,11 +381,11 @@ mod tests {
         let press = |t: &str| Chip::Press(t.into());
         let release = |t: &str| Chip::Release(t.into());
         assert_eq!(
-            chips(&key("ctrl+tab"), true),
+            chips(&key("ctrl+tab"), true, false),
             vec![press("STRG"), press("TABULATOR"), release("TABULATOR"), release("STRG")]
         );
         assert_eq!(
-            chips(&key("ctrl+tab"), false),
+            chips(&key("ctrl+tab"), false, false),
             vec![Chip::Plain("STRG + TABULATOR".into())]
         );
     }
@@ -370,14 +396,20 @@ mod tests {
             hold_ms: Some(2000),
             ..key("f")
         };
-        assert_eq!(chips(&held, true)[1], Chip::Note("halten 2000 ms".into()));
+        assert_eq!(chips(&held, true, false)[1], Chip::Note("halten 2000 ms".into()));
         let click = Step {
             click: Some("left".into()),
             count: Some(3),
             ..Default::default()
         };
-        assert_eq!(chips(&click, false)[1], Chip::Note("×3".into()));
-        assert_eq!(chips(&key(""), true), vec![Chip::Invalid("TASTE?".into())]);
-        assert_eq!(chips(&key("nix"), true), vec![Chip::Invalid("nix".into())]);
+        assert_eq!(chips(&click, false, false)[1], Chip::Note("×3".into()));
+        assert_eq!(chips(&key(""), true, false), vec![Chip::Invalid("TASTE?".into())]);
+        assert_eq!(chips(&key("nix"), true, false), vec![Chip::Invalid("nix".into())]);
+    }
+
+    #[test]
+    fn german_layout_swaps_y_and_z() {
+        assert_eq!(chips(&key("y"), false, true), vec![Chip::Plain("Z".into())]);
+        assert_eq!(chips(&key("y"), false, false), vec![Chip::Plain("Y".into())]);
     }
 }

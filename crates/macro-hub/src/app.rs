@@ -3,13 +3,15 @@ use crate::steps_editor::*;
 use crate::theme::{self, *};
 use crate::{daemon, device};
 use eframe::egui::{self, Color32};
-use macro_hub_core::config::{self, Config};
-use macro_hub_core::input::list_input_names;
+use macro_hub_core::config::{self, Config, Step};
+use macro_hub_core::input::{list_input_names, record_keys};
+use macro_hub_core::record::{to_steps, Stroke};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::Receiver,
     Arc,
 };
+use std::time::{Duration, Instant};
 
 #[derive(PartialEq, Clone, Copy)]
 pub(crate) enum View {
@@ -33,6 +35,27 @@ impl Drop for Learn {
     }
 }
 
+/// Laufende Aufnahme einer Tastenfolge. Die Schritte werden an das Makro angehängt.
+pub(crate) struct Sequence {
+    rx: Receiver<Result<Stroke, String>>,
+    cancel: Arc<AtomicBool>,
+    strokes: Vec<Stroke>,
+    macro_name: String,
+    /// Schritte, die vor der Aufnahme schon da waren
+    base: Vec<Step>,
+    started: Instant,
+}
+
+impl Drop for Sequence {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Obergrenzen, falls die Aufnahme vergessen wird
+const SEQUENCE_MAX: Duration = Duration::from_secs(300);
+const SEQUENCE_MAX_STROKES: usize = 1000;
+
 pub(crate) struct App {
     pub(crate) cfg: Config,
     pub(crate) ui_cfg: UiConfig,
@@ -54,6 +77,11 @@ pub(crate) struct App {
     pub(crate) recording: Option<egui::Id>,
     /// Grafische Ansicht: Pfad zum gewählten Schritt (Index je Verschachtelung)
     pub(crate) graph_sel: Option<Vec<usize>>,
+    pub(crate) sequence: Option<Sequence>,
+    /// Aufnahme übernimmt auch Pausen und Haltezeiten
+    pub(crate) record_times: bool,
+    /// Deutsches Tastaturlayout: Kacheln zeigen z. B. Z für die Taste "y"
+    pub(crate) german_layout: bool,
     /// Stand der Datei beim Laden bzw. Speichern, für "Zurücksetzen"
     pub(crate) saved: Config,
     pub(crate) hex_input: String,
@@ -111,6 +139,9 @@ impl App {
             dirty: false,
             recording: None,
             graph_sel: None,
+            sequence: None,
+            record_times: true,
+            german_layout: german_layout(),
             dev_rx: None,
             dev: None,
             batteries: Vec::new(),
@@ -167,6 +198,74 @@ impl App {
         }
     }
 
+    pub(crate) fn start_sequence(&mut self, ctx: &egui::Context) {
+        let Some(name) = self.selected.clone() else { return };
+        let Some(m) = self.cfg.macros.get(&name) else { return };
+        // Der leere Platzhalter eines neuen Makros würde das Speichern verhindern.
+        let base = m
+            .steps
+            .iter()
+            .filter(|s| s.key.as_deref() != Some(""))
+            .cloned()
+            .collect();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.sequence = Some(Sequence {
+            rx: record_keys(cancel.clone()),
+            cancel,
+            strokes: Vec::new(),
+            macro_name: name,
+            base,
+            started: Instant::now(),
+        });
+        self.recording = None;
+        self.graph_sel = None;
+        if let Some(focused) = ctx.memory(|m| m.focused()) {
+            ctx.memory_mut(|m| m.surrender_focus(focused));
+        }
+        self.status = "Aufnahme läuft – Tasten drücken, dann mit der Maus auf Stopp.".into();
+    }
+
+    /// Neue Tasten ins Makro übernehmen und die Aufnahme bei Bedarf beenden.
+    fn poll_sequence(&mut self, ctx: &egui::Context, changed: &mut bool) {
+        let Some(seq) = &mut self.sequence else { return };
+        // Ohne Fokus weiterzulesen hieße, fremde Eingaben (Passwörter) mitzuschneiden.
+        let mut stop = None;
+        if !ctx.input(|i| i.focused) {
+            stop = Some("Aufnahme beendet: Fenster hat den Fokus verloren.".to_string());
+        } else if self.view != View::Macros || self.selected.as_ref() != Some(&seq.macro_name) {
+            stop = Some("Aufnahme beendet.".to_string());
+        } else if seq.started.elapsed() > SEQUENCE_MAX || seq.strokes.len() > SEQUENCE_MAX_STROKES {
+            stop = Some("Aufnahme beendet: Obergrenze erreicht.".to_string());
+        }
+        let before = seq.strokes.len();
+        while stop.is_none() {
+            match seq.rx.try_recv() {
+                Ok(Ok(stroke)) => seq.strokes.push(stroke),
+                Ok(Err(e)) => stop = Some(format!("Aufnahme fehlgeschlagen: {e}")),
+                Err(_) => break,
+            }
+        }
+        if seq.strokes.len() > before {
+            let recorded = to_steps(&seq.strokes, self.record_times);
+            if let Some(m) = self.cfg.macros.get_mut(&seq.macro_name) {
+                if !recorded.steps.is_empty() {
+                    m.steps = seq.base.iter().cloned().chain(recorded.steps).collect();
+                    *changed = true;
+                }
+            }
+            if recorded.overlapped {
+                self.status = "Achtung: gleichzeitig gehaltene Tasten werden nacheinander gespielt.".into();
+            }
+        }
+        match stop {
+            Some(message) => {
+                self.status = message;
+                self.sequence = None;
+            }
+            None => ctx.request_repaint_after(Duration::from_millis(50)),
+        }
+    }
+
     pub(crate) fn save(&mut self) {
         match config::save(&self.cfg) {
             Ok(()) => {
@@ -201,7 +300,31 @@ impl App {
     }
 }
 
+/// Layout laut Hyprland; ohne Antwort bleiben die Tastennamen unübersetzt.
+fn german_layout() -> bool {
+    std::process::Command::new("hyprctl")
+        .args(["getoption", "input:kb_layout"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("str: de"))
+}
+
 impl eframe::App for App {
+    /// Während einer Aufnahme dürfen die Tasten in der Oberfläche nichts auslösen.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if self.sequence.is_some() {
+            raw_input.events.retain(|e| {
+                !matches!(
+                    e,
+                    egui::Event::Key { .. }
+                        | egui::Event::Text(_)
+                        | egui::Event::Copy
+                        | egui::Event::Cut
+                        | egui::Event::Paste(_)
+                )
+            });
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let accent = self.accent();
@@ -260,6 +383,8 @@ impl eframe::App for App {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
         }
+
+        self.poll_sequence(&ctx, &mut changed);
 
         self.top_bar(ui, accent);
         self.status_bar(ui);

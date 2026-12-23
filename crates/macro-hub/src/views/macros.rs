@@ -150,6 +150,8 @@ impl App {
             ui.label(RichText::new(hint).color(MUTED));
         });
         ui.add_space(14.0);
+        self.sequence_bar(ui, accent);
+        ui.add_space(12.0);
         if self.ui_cfg.editor == EditorKind::Graphic {
             self.graphic_editor(ui, &name, accent, captured, changed);
         } else if let Some(m) = self.cfg.macros.get_mut(&name) {
@@ -206,6 +208,32 @@ impl App {
         }
     }
 
+    /// Knopf zum Aufnehmen einer ganzen Tastenfolge, für beide Ansichten.
+    fn sequence_bar(&mut self, ui: &mut egui::Ui, accent: Color32) {
+        ui.horizontal(|ui| {
+            let running = self.sequence.is_some();
+            let label = if running { "■ STOPP" } else { "● FOLGE AUFNEHMEN" };
+            let color = if running { WARN } else { accent };
+            let button = egui::Button::new(RichText::new(label).monospace().size(12.0).color(color))
+                .stroke(Stroke::new(1.0, if running { WARN } else { accent_line(accent) }));
+            if ui.add(button).clicked() {
+                if running {
+                    self.sequence = None;
+                    self.status = "Aufnahme beendet.".into();
+                } else {
+                    self.start_sequence(ui.ctx());
+                }
+            }
+            ui.add_enabled(
+                !running,
+                egui::Checkbox::new(&mut self.record_times, "Zeiten mit aufnehmen"),
+            );
+            if running {
+                ui.label(RichText::new("Tasten drücken – sie werden hinten angehängt.").color(WARN));
+            }
+        });
+    }
+
     /// Makro-Typ als Symbole, Kacheln der Schritte, unten Zurücksetzen und Speichern.
     fn graphic_editor(
         &mut self,
@@ -251,6 +279,7 @@ impl App {
                     changed,
                     accent,
                     show_press_release: show,
+                    german: self.german_layout,
                 };
                 graph.level(ui, &mut m.steps, &mut Vec::new());
             });
@@ -268,6 +297,7 @@ impl App {
                 *m = original;
                 self.graph_sel = None;
                 self.recording = None;
+                self.sequence = None;
                 *changed = true;
             }
         }
