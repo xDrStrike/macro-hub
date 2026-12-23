@@ -242,7 +242,7 @@ impl App {
     }
 
     /// Solange das "+"-Menü offen ist, wird die nächste Taste oder Maustaste direkt angehängt.
-    pub(crate) fn follow_plus_menu(&mut self, menu: Option<PlusMenu>) {
+    pub(crate) fn follow_plus_menu(&mut self, ctx: &egui::Context, menu: Option<PlusMenu>) {
         let full = self.sequence.as_ref().is_some_and(|s| s.quick.is_none());
         let Some(menu) = menu else {
             if !full {
@@ -251,6 +251,13 @@ impl App {
             return;
         };
         if full {
+            return;
+        }
+        // Ohne Fokus nie mitlesen, sonst landen fremde Eingaben im Makro.
+        if !ctx.input(|i| i.focused) {
+            self.sequence = None;
+            self.close_menu = true;
+            ctx.request_repaint();
             return;
         }
         self.capture_controls = menu.rects.to_vec();
@@ -308,7 +315,10 @@ impl App {
                     .get_mut(&seq.macro_name)
                     .and_then(|m| level_mut(&mut m.steps, path))
                 {
+                    // Der leere Platzhalter eines neuen Makros würde das Speichern verhindern.
+                    level.retain(|s| s.key.as_deref() != Some(""));
                     level.extend(added);
+                    self.recording = None;
                     *changed = true;
                 }
                 self.graph_sel = (!path.is_empty()).then(|| path.clone());
@@ -369,6 +379,20 @@ impl App {
     }
 }
 
+/// Während des Erfassens wirken keine Tasten, und Klicks nur auf den Bedienelementen.
+/// Loslassen geht immer durch, sonst bliebe die Maustaste in egui scheinbar gedrückt.
+fn passes_during_capture(event: &egui::Event, controls: &[egui::Rect]) -> bool {
+    match event {
+        egui::Event::PointerButton { pos, pressed, .. } => !pressed || controls.iter().any(|r| r.contains(*pos)),
+        egui::Event::Key { .. }
+        | egui::Event::Text(_)
+        | egui::Event::Copy
+        | egui::Event::Cut
+        | egui::Event::Paste(_) => false,
+        _ => true,
+    }
+}
+
 /// Die Schrittliste, zu der `path` (Indizes von Wiederholungen) führt.
 fn level_mut<'a>(mut steps: &'a mut Vec<Step>, path: &[usize]) -> Option<&'a mut Vec<Step>> {
     for &i in path {
@@ -389,19 +413,9 @@ impl eframe::App for App {
     /// Während einer Aufnahme dürfen die Tasten in der Oberfläche nichts auslösen.
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         if self.sequence.is_some() {
-            raw_input.events.retain(|e| {
-                if let egui::Event::PointerButton { pos, .. } = e {
-                    return self.capture_controls.iter().any(|r| r.contains(*pos));
-                }
-                !matches!(
-                    e,
-                    egui::Event::Key { .. }
-                        | egui::Event::Text(_)
-                        | egui::Event::Copy
-                        | egui::Event::Cut
-                        | egui::Event::Paste(_)
-                )
-            });
+            raw_input
+                .events
+                .retain(|e| passes_during_capture(e, &self.capture_controls));
         }
     }
 
@@ -511,5 +525,25 @@ impl eframe::App for App {
         if changed {
             self.dirty = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::*;
+
+    #[test]
+    fn only_controls_take_clicks_while_capturing() {
+        let controls = [egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(10.0, 10.0))];
+        let click = |x, pressed| egui::Event::PointerButton {
+            pos: egui::pos2(x, 5.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        assert!(passes_during_capture(&click(5.0, true), &controls));
+        assert!(!passes_during_capture(&click(50.0, true), &controls));
+        assert!(passes_during_capture(&click(50.0, false), &controls));
+        assert!(!passes_during_capture(&egui::Event::Text("a".into()), &controls));
     }
 }

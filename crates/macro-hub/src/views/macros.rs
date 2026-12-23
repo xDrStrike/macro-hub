@@ -325,7 +325,7 @@ impl App {
                 *changed = true;
             }
         }
-        self.follow_plus_menu(menu);
+        self.follow_plus_menu(ui.ctx(), menu);
         if toggle_show != show {
             self.ui_cfg.show_press_release = toggle_show;
             if let Err(e) = self.ui_cfg.save() {
