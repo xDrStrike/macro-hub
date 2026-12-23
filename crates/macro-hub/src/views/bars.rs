@@ -2,7 +2,7 @@
 use crate::app::{App, View};
 use crate::theme::*;
 use crate::widgets::*;
-use eframe::egui::{self, Color32, RichText, Stroke};
+use eframe::egui::{self, Color32, RichText};
 
 impl App {
     pub(crate) fn top_bar(&mut self, ui: &mut egui::Ui, accent: Color32) {
@@ -27,8 +27,7 @@ impl App {
                             if ui
                                 .add(
                                     egui::Button::new(RichText::new("Neu laden").color(MUTED))
-                                        .stroke(Stroke::NONE)
-                                        .fill(Color32::TRANSPARENT),
+                                        .frame_when_inactive(false),
                                 )
                                 .clicked()
                             {
@@ -50,8 +49,7 @@ impl App {
                         } else if ui
                             .add(
                                 egui::Button::new(RichText::new("← Zurück zu den Makros").color(MUTED))
-                                    .stroke(Stroke::NONE)
-                                    .fill(Color32::TRANSPARENT),
+                                    .frame_when_inactive(false),
                             )
                             .clicked()
                         {

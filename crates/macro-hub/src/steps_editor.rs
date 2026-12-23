@@ -328,9 +328,8 @@ pub(crate) fn steps_editor(
             ("+ WIEDERHOLEN", Kind::Repeat),
             ("+ MAUSKLICK", Kind::Click),
         ] {
-            let b = egui::Button::new(RichText::new(label).monospace().size(12.0).color(accent))
-                .stroke(Stroke::NONE)
-                .fill(Color32::TRANSPARENT);
+            let b =
+                egui::Button::new(RichText::new(label).monospace().size(12.0).color(accent)).frame_when_inactive(false);
             if ui.add(b).clicked() {
                 let mut step = Step::default();
                 set_kind(&mut step, kind);

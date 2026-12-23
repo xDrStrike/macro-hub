@@ -98,10 +98,15 @@ impl App {
                 let label = short_name(&key).to_string();
                 let w = (label.chars().count() as f32 * 9.0 + 20.0).max(46.0);
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 30.0), Sense::click());
+                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                 let (fg, tip) = if mine {
                     ui.painter().rect_filled(rect, 3.0, accent);
+                    hover_ring(ui, &resp);
                     (on_accent(accent), "Klick hebt die Zuweisung auf".to_string())
                 } else {
+                    if resp.hovered() {
+                        ui.painter().rect_filled(rect, 3.0, HOVER);
+                    }
                     ui.painter().rect_stroke(
                         rect,
                         3.0,
@@ -169,7 +174,16 @@ impl App {
                         .size(13.0)
                         .color(if sel { TEXT } else { MUTED });
                     let text = if sel { text.strong() } else { text };
-                    let r = ui.add(egui::Label::new(text).sense(Sense::click()));
+                    let r = ui
+                        .add(egui::Label::new(text).sense(Sense::click()))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if r.hovered() && !sel {
+                        let y = r.rect.bottom() + 6.0;
+                        ui.painter().line_segment(
+                            [egui::pos2(r.rect.left(), y), egui::pos2(r.rect.right(), y)],
+                            Stroke::new(2.0, MUTED),
+                        );
+                    }
                     if sel {
                         let y = r.rect.bottom() + 6.0;
                         ui.painter().line_segment(

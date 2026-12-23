@@ -12,13 +12,23 @@ pub(crate) fn hairline(ui: &mut egui::Ui, color: Color32) {
     ui.painter().rect_filled(rect, 0.0, color);
 }
 
+/// Heller Rand beim Überfahren für Elemente, deren Füllfarbe fest ist.
+pub(crate) fn hover_ring(ui: &egui::Ui, resp: &egui::Response) {
+    if resp.hovered() && ui.is_enabled() && resp.enabled() {
+        ui.painter()
+            .rect_stroke(resp.rect, 3.0, Stroke::new(2.0, TEXT), egui::StrokeKind::Outside);
+    }
+}
+
 pub(crate) fn primary_button(ui: &mut egui::Ui, text: &str, accent: Color32) -> egui::Response {
-    ui.add(
+    let resp = ui.add(
         egui::Button::new(RichText::new(text).font(semibold(14.5)).color(on_accent(accent)))
             .fill(accent)
             .stroke(Stroke::NONE)
             .min_size(Vec2::new(0.0, 28.0)),
-    )
+    );
+    hover_ring(ui, &resp);
+    resp
 }
 
 /// Zeile in der G-Tasten-Liste.
@@ -32,11 +42,12 @@ pub(crate) fn key_row(
     height: f32,
 ) -> bool {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let p = ui.painter();
     if selected {
         p.rect_filled(rect, 0.0, RAISED);
     } else if resp.hovered() {
-        p.rect_filled(rect, 0.0, SURFACE);
+        p.rect_filled(rect, 0.0, HOVER);
     }
     p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, LINE_SOFT));
     let kb = egui::Rect::from_center_size(rect.left_center() + Vec2::new(20.0 + 15.0, 0.0), Vec2::splat(34.0));
@@ -114,11 +125,12 @@ pub(crate) fn library_row(
     accent: Color32,
 ) -> bool {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let p = ui.painter();
     if selected {
         p.rect_filled(rect, 0.0, RAISED);
     } else if resp.hovered() {
-        p.rect_filled(rect, 0.0, SURFACE);
+        p.rect_filled(rect, 0.0, HOVER);
     }
     p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, LINE_SOFT));
     let right = if keys.is_empty() {
@@ -177,6 +189,7 @@ pub(crate) fn kv(ui: &mut egui::Ui, key: &str, add: impl FnOnce(&mut egui::Ui)) 
 /// Eckiger Ein/Aus-Schalter.
 pub(crate) fn toggle(ui: &mut egui::Ui, on: bool, accent: Color32) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(40.0, 22.0), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let p = ui.painter();
     if on {
         p.rect_filled(rect, 3.0, accent);
@@ -191,5 +204,6 @@ pub(crate) fn toggle(ui: &mut egui::Ui, on: bool, accent: Color32) -> egui::Resp
     };
     let knob = egui::Rect::from_center_size(egui::pos2(x - 0.0, rect.center().y), Vec2::splat(16.0));
     p.rect_filled(knob, 2.0, if on { on_accent(accent) } else { MUTED });
+    hover_ring(ui, &resp);
     resp
 }

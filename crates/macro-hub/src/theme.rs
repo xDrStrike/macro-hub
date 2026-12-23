@@ -6,6 +6,8 @@ use std::{fs, path::PathBuf};
 pub const BG: Color32 = Color32::from_rgb(0x0b, 0x0b, 0x0c);
 pub const SURFACE: Color32 = Color32::from_rgb(0x0e, 0x0e, 0x10);
 pub const RAISED: Color32 = Color32::from_rgb(0x15, 0x15, 0x17);
+/// Unter dem Mauszeiger, deutlich heller als Fläche und Auswahl
+pub const HOVER: Color32 = Color32::from_rgb(0x22, 0x22, 0x27);
 pub const LINE: Color32 = Color32::from_rgb(0x23, 0x23, 0x27);
 pub const LINE_SOFT: Color32 = Color32::from_rgb(0x1a, 0x1a, 0x1d);
 pub const FIELD_LINE: Color32 = Color32::from_rgb(0x2c, 0x2c, 0x31);
@@ -217,14 +219,16 @@ pub fn apply(ctx: &egui::Context, accent: Color32, scale: f32) {
     v.widgets.inactive.bg_fill = BG;
     v.widgets.inactive.weak_bg_fill = BG;
     v.widgets.inactive.bg_stroke = Stroke::new(1.0, FIELD_LINE);
-    v.widgets.hovered.bg_fill = RAISED;
-    v.widgets.hovered.weak_bg_fill = RAISED;
+    v.widgets.hovered.bg_fill = HOVER;
+    v.widgets.hovered.weak_bg_fill = HOVER;
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, MUTED);
-    v.widgets.active.bg_fill = RAISED;
-    v.widgets.active.weak_bg_fill = RAISED;
+    // Beim Drücken in der Akzentfarbe aufleuchten
+    v.widgets.active.bg_fill = accent.gamma_multiply(0.35);
+    v.widgets.active.weak_bg_fill = accent.gamma_multiply(0.35);
     v.widgets.active.bg_stroke = Stroke::new(1.0, accent);
     v.widgets.open.bg_fill = RAISED;
     v.widgets.open.weak_bg_fill = RAISED;
+    v.interact_cursor = Some(egui::CursorIcon::PointingHand);
     ctx.set_visuals(v);
 }
 

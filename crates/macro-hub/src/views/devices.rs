@@ -2,7 +2,7 @@
 use crate::app::{App, Learn};
 use crate::theme::*;
 use crate::widgets::*;
-use eframe::egui::{self, Color32, FontId, RichText, Stroke, Vec2};
+use eframe::egui::{self, Color32, FontId, RichText, Vec2};
 use macro_hub_core::config::{self, is_valid_alias, parse_button_list};
 use macro_hub_core::input::{capture_button, list_input_names};
 use std::sync::{atomic::AtomicBool, Arc};
@@ -197,8 +197,7 @@ impl App {
             if ui
                 .add(
                     egui::Button::new(RichText::new("AKTUALISIEREN").monospace().size(12.0).color(MUTED))
-                        .stroke(Stroke::NONE)
-                        .fill(Color32::TRANSPARENT),
+                        .frame_when_inactive(false),
                 )
                 .clicked()
             {

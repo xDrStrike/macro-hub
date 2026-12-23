@@ -18,6 +18,7 @@ impl App {
             for (name, hex) in PRESETS {
                 let c = parse_hex(hex).unwrap();
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                 ui.painter().rect_filled(rect, 3.0, c);
                 ui.painter()
                     .rect_stroke(rect, 3.0, Stroke::new(1.0, FIELD_LINE), egui::StrokeKind::Inside);
@@ -25,6 +26,7 @@ impl App {
                     ui.painter()
                         .rect_stroke(rect.expand(3.0), 3.0, Stroke::new(2.0, TEXT), egui::StrokeKind::Outside);
                 }
+                hover_ring(ui, &resp);
                 if resp.on_hover_text(name).clicked() {
                     self.set_accent(ctx, hex);
                 }
@@ -69,7 +71,9 @@ impl App {
                 if sel {
                     b = b.fill(accent).stroke(Stroke::NONE);
                 }
-                if ui.add(b).clicked() && !sel {
+                let resp = ui.add(b);
+                hover_ring(ui, &resp);
+                if resp.clicked() && !sel {
                     self.ui_cfg.scale = s;
                     theme::apply(ctx, self.ui_cfg.color(), s);
                     if let Err(e) = self.ui_cfg.save() {
@@ -94,7 +98,9 @@ impl App {
                 if sel {
                     b = b.fill(accent).stroke(Stroke::NONE);
                 }
-                if ui.add(b).clicked() && !sel {
+                let resp = ui.add(b);
+                hover_ring(ui, &resp);
+                if resp.clicked() && !sel {
                     self.ui_cfg.editor = kind;
                     self.recording = None;
                     self.graph_sel = None;

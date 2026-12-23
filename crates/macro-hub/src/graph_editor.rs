@@ -141,6 +141,7 @@ fn chip(ui: &mut egui::Ui, chip: &Chip, selected: bool, orphan: bool, accent: Co
         _ => Vec2::new((galley.size().x + 24.0).max(46.0), 58.0),
     };
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::Grab);
     let body = egui::Rect::from_center_size(rect.center(), Vec2::new(rect.width(), 36.0));
     let fill = match chip {
         Chip::Note(_) | Chip::Invalid(_) => SURFACE,
@@ -192,9 +193,21 @@ fn chip(ui: &mut egui::Ui, chip: &Chip, selected: bool, orphan: bool, accent: Co
 /// Symbol eines Makro-Typs: Pfeil (einmal), Kreis (gehalten), Schalter (umschalten).
 pub(crate) fn mode_tile(ui: &mut egui::Ui, mode: Mode, selected: bool, accent: Color32) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(44.0, 36.0), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let painter = ui.painter();
-    painter.rect_filled(rect, 4.0, if selected { accent_line(accent) } else { RAISED });
-    let border = if selected { accent } else { FIELD_LINE };
+    let fill = match (selected, resp.hovered()) {
+        (true, _) => accent_line(accent),
+        (false, true) => HOVER,
+        (false, false) => RAISED,
+    };
+    painter.rect_filled(rect, 4.0, fill);
+    let border = if selected {
+        accent
+    } else if resp.hovered() {
+        TEXT
+    } else {
+        FIELD_LINE
+    };
     painter.rect_stroke(rect, 4.0, Stroke::new(1.0, border), egui::StrokeKind::Inside);
     let c = rect.center();
     let line = Stroke::new(2.0, if selected { TEXT } else { MUTED });
@@ -310,9 +323,7 @@ impl Graph<'_> {
                 }
                 ui.add_space(6.0);
             }
-            let plus = egui::Button::new(RichText::new("+").size(22.0))
-                .fill(RAISED)
-                .min_size(Vec2::splat(44.0));
+            let plus = egui::Button::new(RichText::new("+").size(22.0)).min_size(Vec2::splat(44.0));
             egui::containers::menu::MenuButton::from_button(plus).ui(ui, |ui| {
                 for (label, kind) in [
                     ("Taste", Kind::Key),
