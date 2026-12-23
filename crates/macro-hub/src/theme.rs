@@ -6,6 +6,8 @@ use std::{fs, path::PathBuf};
 pub const BG: Color32 = Color32::from_rgb(0x0b, 0x0b, 0x0c);
 pub const SURFACE: Color32 = Color32::from_rgb(0x0e, 0x0e, 0x10);
 pub const RAISED: Color32 = Color32::from_rgb(0x15, 0x15, 0x17);
+/// Unter dem Mauszeiger, deutlich heller als Fläche und Auswahl
+pub const HOVER: Color32 = Color32::from_rgb(0x22, 0x22, 0x27);
 pub const LINE: Color32 = Color32::from_rgb(0x23, 0x23, 0x27);
 pub const LINE_SOFT: Color32 = Color32::from_rgb(0x1a, 0x1a, 0x1d);
 pub const FIELD_LINE: Color32 = Color32::from_rgb(0x2c, 0x2c, 0x31);
@@ -29,6 +31,24 @@ pub struct UiConfig {
     /// Skalierung der gesamten Oberfläche (1.0 = egui-Standard)
     #[serde(default = "default_scale")]
     pub scale: f32,
+    /// Ansicht beim Bearbeiten der Schritte
+    #[serde(default)]
+    pub editor: EditorKind,
+    /// Grafische Ansicht: Drücken und Loslassen als eigene Kacheln
+    #[serde(default = "default_true")]
+    pub show_press_release: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Default, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum EditorKind {
+    #[default]
+    List,
+    Graphic,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_scale() -> f32 {
@@ -42,6 +62,8 @@ impl Default for UiConfig {
         Self {
             accent: DEFAULT_ACCENT.into(),
             scale: default_scale(),
+            editor: EditorKind::default(),
+            show_press_release: true,
         }
     }
 }
@@ -197,13 +219,29 @@ pub fn apply(ctx: &egui::Context, accent: Color32, scale: f32) {
     v.widgets.inactive.bg_fill = BG;
     v.widgets.inactive.weak_bg_fill = BG;
     v.widgets.inactive.bg_stroke = Stroke::new(1.0, FIELD_LINE);
-    v.widgets.hovered.bg_fill = RAISED;
-    v.widgets.hovered.weak_bg_fill = RAISED;
+    v.widgets.hovered.bg_fill = HOVER;
+    v.widgets.hovered.weak_bg_fill = HOVER;
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, MUTED);
-    v.widgets.active.bg_fill = RAISED;
-    v.widgets.active.weak_bg_fill = RAISED;
+    // Beim Drücken in der Akzentfarbe aufleuchten
+    v.widgets.active.bg_fill = accent.gamma_multiply(0.35);
+    v.widgets.active.weak_bg_fill = accent.gamma_multiply(0.35);
     v.widgets.active.bg_stroke = Stroke::new(1.0, accent);
     v.widgets.open.bg_fill = RAISED;
     v.widgets.open.weak_bg_fill = RAISED;
+    v.interact_cursor = Some(egui::CursorIcon::PointingHand);
     ctx.set_visuals(v);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sonst gingen mit den neuen Feldern Akzentfarbe und Größe verloren.
+    #[test]
+    fn old_ui_file_still_loads() {
+        let ui: UiConfig = toml::from_str("accent = \"#ff0000\"\nscale = 1.4\n").unwrap();
+        assert_eq!((ui.accent.as_str(), ui.scale), ("#ff0000", 1.4));
+        assert_eq!(ui.editor, EditorKind::List);
+        assert!(ui.show_press_release);
+    }
 }

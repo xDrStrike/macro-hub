@@ -101,3 +101,14 @@ fn hold_ms_belongs_to_key_or_click() {
     let bad = "[macros.A]\nsteps = [{ delay_ms = 1, hold_ms = 500 }]\n";
     assert!(super::parse(bad).unwrap_err().contains("hold_ms"));
 }
+
+#[test]
+fn press_and_release_are_single_events() {
+    let ok = "[macros.A]\nsteps = [{ key = \"f\", action = \"press\" }, { click = \"left\", action = \"release\" }]\n";
+    let cfg = super::parse(ok).unwrap();
+    assert_eq!(cfg.macros["A"].steps[0].action, Some(super::Action::Press));
+    for extra in ["hold_ms = 500", "count = 2"] {
+        let bad = format!("[macros.A]\nsteps = [{{ click = \"left\", action = \"press\", {extra} }}]\n");
+        assert!(super::parse(&bad).unwrap_err().contains("action"));
+    }
+}

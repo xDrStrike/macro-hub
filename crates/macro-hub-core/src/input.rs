@@ -1,5 +1,6 @@
 //! Eingabegeräte finden, mitlesen und Tasten erkennen (nur lesend).
 use crate::keys::{key_from_name, key_name};
+use crate::record::{is_recordable, Stroke};
 use evdev::{EventType, KeyCode};
 use std::{
     fs, io,
@@ -13,6 +14,7 @@ use std::{
     thread,
     time::Duration,
     time::Instant,
+    time::UNIX_EPOCH,
 };
 
 /// Namensanfang der eigenen virtuellen Geräte.
@@ -119,6 +121,101 @@ impl InputNodes {
     }
 }
 
+/// Alle Tastaturen und Mäuse, ohne die eigenen virtuellen Geräte.
+fn keyboards_and_mice() -> Vec<evdev::Device> {
+    sysfs_inputs()
+        .filter(|(_, n)| !is_own_device(n))
+        .filter_map(|(p, _)| evdev::Device::open(p).ok())
+        .filter(|d| {
+            d.supported_keys()
+                .is_some_and(|k| k.contains(KeyCode::KEY_A) || k.contains(KeyCode::BTN_LEFT))
+        })
+        .collect()
+}
+
+/// Liest alle Tastaturen und Mäuse mit, bis `cancel` gesetzt wird oder niemand mehr empfängt. Ohne grab().
+/// Die Ereignisse werden nur weitergereicht, nie protokolliert.
+pub fn record_keys(cancel: Arc<AtomicBool>) -> Receiver<Result<Stroke, String>> {
+    record_from(keyboards_and_mice, cancel)
+}
+
+/// Wie `record_keys`; `open` liefert die Geräte, damit Tests keine echten Tastaturen öffnen.
+fn record_from(
+    open: impl FnOnce() -> Vec<evdev::Device> + Send + 'static,
+    cancel: Arc<AtomicBool>,
+) -> Receiver<Result<Stroke, String>> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        // je Gerät die gerade gedrückten Tasten
+        let mut devs: Vec<(evdev::Device, Vec<KeyCode>)> = open().into_iter().map(|d| (d, Vec::new())).collect();
+        let mut last_ms = 0;
+        while !cancel.load(Ordering::Relaxed) {
+            if devs.is_empty() {
+                let _ = tx.send(Err("keine lesbare Tastatur oder Maus gefunden".into()));
+                return;
+            }
+            let mut fds: Vec<libc::pollfd> = devs
+                .iter()
+                .map(|(d, _)| libc::pollfd {
+                    fd: d.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                })
+                .collect();
+            // SAFETY: `fds` ist ein gültiger Puffer der angegebenen Länge.
+            if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 100) } <= 0 {
+                continue;
+            }
+            let mut strokes = Vec::new();
+            let mut index = 0;
+            devs.retain_mut(|(dev, held)| {
+                let ready = fds[index].revents != 0;
+                index += 1;
+                if !ready {
+                    return true;
+                }
+                let Ok(events) = dev.fetch_events() else {
+                    // Gerät weg (Kabel, Funk): seine Tasten gelten als losgelassen.
+                    strokes.extend(held.drain(..).map(|code| Stroke {
+                        code,
+                        down: false,
+                        at_ms: last_ms,
+                    }));
+                    return false;
+                };
+                for ev in events {
+                    let code = KeyCode::new(ev.code());
+                    let is_key = ev.event_type() == EventType::KEY && is_recordable(code);
+                    if !is_key || !(0..=1).contains(&ev.value()) {
+                        continue; // keine Wiederholungen
+                    }
+                    let down = ev.value() == 1;
+                    if down {
+                        held.push(code);
+                    } else {
+                        held.retain(|c| *c != code);
+                    }
+                    let since = ev.timestamp().duration_since(UNIX_EPOCH).unwrap_or_default();
+                    last_ms = since.as_millis() as u64;
+                    strokes.push(Stroke {
+                        code,
+                        down,
+                        at_ms: last_ms,
+                    });
+                }
+                true
+            });
+            strokes.sort_by_key(|s| s.at_ms);
+            for stroke in strokes {
+                if tx.send(Ok(stroke)).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    rx
+}
+
 /// "Taste drücken zum Erkennen": wartet auf die erste gedrückte Taste des Geräts.
 /// Liefert `Ok(None)` bei Zeitablauf, Abbruch oder Esc. Linke und rechte Maustaste
 /// werden ignoriert, weil man sie zum Bedienen der GUI braucht.
@@ -179,5 +276,35 @@ mod tests {
     fn names_match_as_case_insensitive_substring() {
         assert!(name_matches("Logitech G915 Keyboard", "g915"));
         assert!(!name_matches("Logitech G915", "g502"));
+    }
+
+    #[test]
+    #[ignore = "braucht /dev/uinput"]
+    fn records_press_and_release_of_a_throwaway_keyboard() {
+        let mut keys = evdev::AttributeSet::<KeyCode>::new();
+        keys.insert(KeyCode::KEY_F13);
+        let mut pad = evdev::uinput::VirtualDevice::builder()
+            .unwrap()
+            .name("g915-test-record")
+            .with_keys(&keys)
+            .unwrap()
+            .build()
+            .unwrap();
+        thread::sleep(Duration::from_millis(1500)); // udev-Rechte abwarten
+        let cancel = Arc::new(AtomicBool::new(false));
+        let open = || {
+            let nodes = find_input_nodes("g915-test-record");
+            nodes.iter().map(|(p, _)| evdev::Device::open(p).unwrap()).collect()
+        };
+        let rx = record_from(open, cancel.clone());
+        thread::sleep(Duration::from_millis(300));
+        for value in [1, 0] {
+            pad.emit(&[*evdev::KeyEvent::new(KeyCode::KEY_F13, value)]).unwrap();
+        }
+        for down in [true, false] {
+            let stroke = rx.recv_timeout(Duration::from_secs(3)).unwrap().unwrap();
+            assert_eq!((stroke.code, stroke.down), (KeyCode::KEY_F13, down));
+        }
+        cancel.store(true, Ordering::Relaxed);
     }
 }

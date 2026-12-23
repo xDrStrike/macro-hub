@@ -2,7 +2,7 @@
 use crate::app::{App, Learn};
 use crate::theme::*;
 use crate::widgets::*;
-use eframe::egui::{self, Color32, FontId, RichText, Stroke, Vec2};
+use eframe::egui::{self, Color32, FontId, RichText, Vec2};
 use macro_hub_core::config::{self, is_valid_alias, parse_button_list};
 use macro_hub_core::input::{capture_button, list_input_names};
 use std::sync::{atomic::AtomicBool, Arc};
@@ -142,13 +142,16 @@ impl App {
         ui.label(RichText::new("Gerät hinzufügen").font(semibold(16.0)));
         ui.label(RichText::new("Beliebige Tastatur oder Maus über evdev. Die Taste wirkt zusätzlich weiter im Programm, das Gerät wird nicht gesperrt.").color(MUTED));
         ui.add_space(10.0);
+        let mut alias_field = None;
         ui.horizontal(|ui| {
             label_caps(ui, "Kurzname");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.new_alias)
-                    .desired_width(130.0)
-                    .font(FontId::monospace(13.0))
-                    .hint_text("numpad"),
+            alias_field = Some(
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.new_alias)
+                        .desired_width(130.0)
+                        .font(FontId::monospace(13.0))
+                        .hint_text("numpad"),
+                ),
             );
             label_caps(ui, "Name enthält");
             ui.add(
@@ -194,8 +197,7 @@ impl App {
             if ui
                 .add(
                     egui::Button::new(RichText::new("AKTUALISIEREN").monospace().size(12.0).color(MUTED))
-                        .stroke(Stroke::NONE)
-                        .fill(Color32::TRANSPARENT),
+                        .frame_when_inactive(false),
                 )
                 .clicked()
             {
@@ -203,18 +205,31 @@ impl App {
             }
         });
         ui.add_space(6.0);
+        // Zeilen ohne Abstand wie links bei den Einstellungen und G-Tasten
+        ui.spacing_mut().item_spacing.y = 0.0;
+        hairline(ui, LINE_SOFT);
         let names = self.input_names.clone();
         for n in names {
-            if ui
-                .add(
-                    egui::Button::new(RichText::new(&n).monospace().size(12.5))
-                        .stroke(Stroke::NONE)
-                        .fill(Color32::TRANSPARENT),
-                )
-                .on_hover_text("Klick übernimmt den Namen")
-                .clicked()
-            {
+            let lower = n.to_lowercase();
+            let used = self
+                .cfg
+                .devices
+                .iter()
+                .find(|(_, d)| lower.contains(&d.match_name.to_lowercase()))
+                .map(|(alias, _)| alias.clone());
+            let selected = self.new_match == n;
+            let sub = match (&used, selected) {
+                (_, true) => "ausgewählt – oben Kurzname eingeben".to_string(),
+                (Some(alias), false) => format!("eingerichtet als {alias}"),
+                (None, false) => "anklicken zum Hinzufügen".to_string(),
+            };
+            if library_row(ui, &n, &sub, "", selected, accent) {
                 self.new_match = n;
+                // Zum Formular springen, damit man sieht, was passiert ist.
+                if let Some(field) = &alias_field {
+                    field.request_focus();
+                    field.scroll_to_me(Some(egui::Align::Center));
+                }
             }
         }
     }

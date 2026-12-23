@@ -1,5 +1,6 @@
 //! Seite "Makros": Name, Zuweisung, Modus und Schritte.
 use crate::app::App;
+use crate::graph_editor::*;
 use crate::steps_editor::*;
 use crate::theme::*;
 use crate::widgets::*;
@@ -39,6 +40,7 @@ impl App {
             return;
         };
         if self.rename_for.as_deref() != Some(name.as_str()) {
+            self.graph_sel = None;
             self.rename_buf = name.clone();
             self.rename_for = Some(name.clone());
         }
@@ -96,10 +98,15 @@ impl App {
                 let label = short_name(&key).to_string();
                 let w = (label.chars().count() as f32 * 9.0 + 20.0).max(46.0);
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 30.0), Sense::click());
+                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                 let (fg, tip) = if mine {
                     ui.painter().rect_filled(rect, 3.0, accent);
+                    hover_ring(ui, &resp);
                     (on_accent(accent), "Klick hebt die Zuweisung auf".to_string())
                 } else {
+                    if resp.hovered() {
+                        ui.painter().rect_filled(rect, 3.0, HOVER);
+                    }
                     ui.painter().rect_stroke(
                         rect,
                         3.0,
@@ -148,7 +155,11 @@ impl App {
             ui.label(RichText::new(hint).color(MUTED));
         });
         ui.add_space(14.0);
-        if let Some(m) = self.cfg.macros.get_mut(&name) {
+        self.sequence_bar(ui, accent);
+        ui.add_space(12.0);
+        if self.ui_cfg.editor == EditorKind::Graphic {
+            self.graphic_editor(ui, &name, accent, captured, changed);
+        } else if let Some(m) = self.cfg.macros.get_mut(&name) {
             // Modus als Reiter mit Unterstrich
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 28.0;
@@ -163,7 +174,16 @@ impl App {
                         .size(13.0)
                         .color(if sel { TEXT } else { MUTED });
                     let text = if sel { text.strong() } else { text };
-                    let r = ui.add(egui::Label::new(text).sense(Sense::click()));
+                    let r = ui
+                        .add(egui::Label::new(text).sense(Sense::click()))
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if r.hovered() && !sel {
+                        let y = r.rect.bottom() + 6.0;
+                        ui.painter().line_segment(
+                            [egui::pos2(r.rect.left(), y), egui::pos2(r.rect.right(), y)],
+                            Stroke::new(2.0, MUTED),
+                        );
+                    }
                     if sel {
                         let y = r.rect.bottom() + 6.0;
                         ui.painter().line_segment(
@@ -177,11 +197,7 @@ impl App {
                     }
                 }
                 ui.add_space(8.0);
-                let hint = match m.mode {
-                    Mode::Once => "Ein Durchlauf pro Tastendruck",
-                    Mode::WhileHeld => "Schleife, solange die Taste gedrückt ist",
-                    Mode::Toggle => "Erster Druck startet, zweiter stoppt",
-                };
+                let hint = mode_hint(m.mode);
                 ui.label(RichText::new(hint).color(MUTED));
             });
             ui.add_space(10.0);
@@ -204,5 +220,130 @@ impl App {
             self.recording = None;
             *changed = true;
         }
+    }
+
+    /// Knopf zum Aufnehmen einer ganzen Tastenfolge, für beide Ansichten.
+    fn sequence_bar(&mut self, ui: &mut egui::Ui, accent: Color32) {
+        ui.horizontal(|ui| {
+            let running = self.sequence.as_ref().is_some_and(|s| s.quick.is_none());
+            let label = if running { "■ STOPP" } else { "● FOLGE AUFNEHMEN" };
+            let color = if running { WARN } else { accent };
+            let button = egui::Button::new(RichText::new(label).monospace().size(12.0).color(color))
+                .stroke(Stroke::new(1.0, if running { WARN } else { accent_line(accent) }));
+            let response = ui.add(button);
+            if running {
+                self.capture_controls = vec![response.rect];
+            }
+            if response.clicked() {
+                if running {
+                    self.sequence = None;
+                    self.status = "Aufnahme beendet.".into();
+                } else {
+                    self.start_sequence(ui.ctx());
+                }
+            }
+            ui.add_enabled(
+                !running,
+                egui::Checkbox::new(&mut self.record_times, "Zeiten mit aufnehmen"),
+            );
+            if running {
+                ui.label(RichText::new("Tasten und Maustasten werden hinten angehängt.").color(WARN));
+            }
+        });
+    }
+
+    /// Makro-Typ als Symbole, Kacheln der Schritte, unten Zurücksetzen und Speichern.
+    fn graphic_editor(
+        &mut self,
+        ui: &mut egui::Ui,
+        name: &str,
+        accent: Color32,
+        captured: &mut Option<String>,
+        changed: &mut bool,
+    ) {
+        let show = self.ui_cfg.show_press_release;
+        let mut toggle_show = show;
+        let original = self.saved.macros.get(name).cloned();
+        let (mut reset, mut save) = (false, false);
+        let Some(m) = self.cfg.macros.get_mut(name) else {
+            return;
+        };
+        ui.horizontal(|ui| {
+            label_caps(ui, "Makro-Typ");
+            for mode in [Mode::Once, Mode::WhileHeld, Mode::Toggle] {
+                if mode_tile(ui, mode, m.mode == mode, accent).clicked() && m.mode != mode {
+                    m.mode = mode;
+                    *changed = true;
+                }
+            }
+            ui.add_space(8.0);
+            ui.label(RichText::new(mode_hint(m.mode)).color(MUTED));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.checkbox(&mut toggle_show, "Drücken/Loslassen anzeigen");
+            });
+        });
+        ui.add_space(10.0);
+        hairline(ui, LINE);
+        ui.add_space(14.0);
+        let height = (ui.available_height() - 52.0).max(120.0);
+        let locked = self.sequence.as_ref().is_some_and(|s| s.quick.is_none());
+        let close_menu = std::mem::take(&mut self.close_menu);
+        let mut menu = None;
+        egui::ScrollArea::vertical()
+            .max_height(height)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let mut graph = Graph {
+                    selection: &mut self.graph_sel,
+                    recording: &mut self.recording,
+                    captured,
+                    changed,
+                    accent,
+                    show_press_release: show,
+                    german: self.german_layout,
+                    locked,
+                    menu: &mut menu,
+                    close_menu,
+                };
+                graph.level(ui, &mut m.steps, &mut Vec::new());
+            });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let reset_button = egui::Button::new(RichText::new("Zurücksetzen").color(MUTED));
+            reset = ui
+                .add_enabled(original.is_some() && self.dirty, reset_button)
+                .on_hover_text("Stellt Typ und Schritte des zuletzt gespeicherten Stands wieder her")
+                .clicked();
+            save = primary_button(ui, "Speichern", accent).clicked() && (self.dirty || *changed);
+        });
+        if reset {
+            if let Some(original) = original {
+                *m = original;
+                self.graph_sel = None;
+                self.recording = None;
+                self.sequence = None;
+                *changed = true;
+            }
+        }
+        self.follow_plus_menu(ui.ctx(), menu);
+        if toggle_show != show {
+            self.ui_cfg.show_press_release = toggle_show;
+            if let Err(e) = self.ui_cfg.save() {
+                self.status = format!("Ansicht nicht gespeichert: {e}");
+            }
+        }
+        if save {
+            self.save();
+            // Sonst setzt der Rest des Frames wieder "Ungespeichert".
+            *changed = false;
+        }
+    }
+}
+
+fn mode_hint(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Once => "Ein Durchlauf pro Tastendruck",
+        Mode::WhileHeld => "Schleife, solange die Taste gedrückt ist",
+        Mode::Toggle => "Erster Druck startet, zweiter stoppt",
     }
 }

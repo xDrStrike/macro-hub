@@ -16,6 +16,14 @@ pub enum Mode {
     Toggle,
 }
 
+/// Nur drücken oder nur loslassen; ohne Angabe wird angetippt.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    Press,
+    Release,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
@@ -28,6 +36,9 @@ pub struct Step {
     /// Anzahl der Klicks (Standard 1)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub count: Option<u32>,
+    /// Nur zusammen mit `key` oder `click`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<Action>,
     /// So lange bleiben Taste oder Mausklick gedrückt, in Millisekunden (Standard: `DEFAULT_HOLD_MS`)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hold_ms: Option<u64>,

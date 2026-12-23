@@ -90,8 +90,7 @@ impl App {
                             if ui
                                 .add(
                                     egui::Button::new(RichText::new("+ NEU").monospace().size(12.0).color(accent))
-                                        .stroke(Stroke::NONE)
-                                        .fill(Color32::TRANSPARENT),
+                                        .frame_when_inactive(false),
                                 )
                                 .clicked()
                             {
@@ -145,11 +144,12 @@ impl App {
                     ] {
                         let (rect, resp) =
                             ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
+                        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                         let sel = self.view == v;
                         if sel {
                             ui.painter().rect_filled(rect, 0.0, RAISED);
                         } else if resp.hovered() {
-                            ui.painter().rect_filled(rect, 0.0, SURFACE);
+                            ui.painter().rect_filled(rect, 0.0, HOVER);
                         }
                         ui.painter()
                             .line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, LINE_SOFT));

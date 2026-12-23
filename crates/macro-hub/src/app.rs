@@ -3,13 +3,15 @@ use crate::steps_editor::*;
 use crate::theme::{self, *};
 use crate::{daemon, device};
 use eframe::egui::{self, Color32};
-use macro_hub_core::config::{self, Config};
-use macro_hub_core::input::list_input_names;
+use macro_hub_core::config::{self, Config, Step};
+use macro_hub_core::input::{list_input_names, record_keys};
+use macro_hub_core::record::{is_complete, to_steps, Stroke};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::Receiver,
     Arc,
 };
+use std::time::{Duration, Instant};
 
 #[derive(PartialEq, Clone, Copy)]
 pub(crate) enum View {
@@ -33,6 +35,35 @@ impl Drop for Learn {
     }
 }
 
+/// Laufende Aufnahme einer Tastenfolge. Die Schritte werden an das Makro angehängt.
+pub(crate) struct Sequence {
+    rx: Receiver<Result<Stroke, String>>,
+    cancel: Arc<AtomicBool>,
+    strokes: Vec<Stroke>,
+    macro_name: String,
+    /// Schritte, die vor der Aufnahme schon da waren
+    base: Vec<Step>,
+    started: Instant,
+    /// Offenes "+"-Menü: Ebene, an die die nächste Eingabe angehängt wird
+    pub(crate) quick: Option<Vec<usize>>,
+}
+
+/// Das gerade offene "+"-Menü: Ebene und die Flächen von Knopf und Menü.
+pub(crate) struct PlusMenu {
+    pub(crate) path: Vec<usize>,
+    pub(crate) rects: [egui::Rect; 2],
+}
+
+impl Drop for Sequence {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Obergrenzen, falls die Aufnahme vergessen wird
+const SEQUENCE_MAX: Duration = Duration::from_secs(300);
+const SEQUENCE_MAX_STROKES: usize = 1000;
+
 pub(crate) struct App {
     pub(crate) cfg: Config,
     pub(crate) ui_cfg: UiConfig,
@@ -52,6 +83,19 @@ pub(crate) struct App {
     pub(crate) dirty: bool,
     /// Id der Zeile, deren Tastenkombination gerade aufgenommen wird
     pub(crate) recording: Option<egui::Id>,
+    /// Grafische Ansicht: Pfad zum gewählten Schritt (Index je Verschachtelung)
+    pub(crate) graph_sel: Option<Vec<usize>>,
+    pub(crate) sequence: Option<Sequence>,
+    /// Nur hier wirken Klicks während einer Aufnahme (Stopp-Knopf bzw. Menü).
+    pub(crate) capture_controls: Vec<egui::Rect>,
+    /// Das "+"-Menü im nächsten Durchlauf schließen
+    pub(crate) close_menu: bool,
+    /// Aufnahme übernimmt auch Pausen und Haltezeiten
+    pub(crate) record_times: bool,
+    /// Deutsches Tastaturlayout: Kacheln zeigen z. B. Z für die Taste "y"
+    pub(crate) german_layout: bool,
+    /// Stand der Datei beim Laden bzw. Speichern, für "Zurücksetzen"
+    pub(crate) saved: Config,
     pub(crate) hex_input: String,
     pub(crate) dev_rx: Option<Receiver<device::Report>>,
     pub(crate) dev: Option<Result<device::DeviceInfo, String>>,
@@ -89,6 +133,7 @@ impl App {
             cfg.devices.keys().next().cloned().unwrap_or_default()
         };
         let mut app = Self {
+            saved: cfg.clone(),
             cfg,
             hex_input: ui_cfg.accent.clone(),
             ui_cfg,
@@ -105,6 +150,12 @@ impl App {
             status,
             dirty: false,
             recording: None,
+            graph_sel: None,
+            sequence: None,
+            capture_controls: Vec::new(),
+            close_menu: false,
+            record_times: true,
+            german_layout: german_layout(),
             dev_rx: None,
             dev: None,
             batteries: Vec::new(),
@@ -161,6 +212,150 @@ impl App {
         }
     }
 
+    pub(crate) fn start_sequence(&mut self, ctx: &egui::Context) {
+        let Some(name) = self.selected.clone() else { return };
+        let Some(m) = self.cfg.macros.get(&name) else { return };
+        // Der leere Platzhalter eines neuen Makros würde das Speichern verhindern.
+        let base = m
+            .steps
+            .iter()
+            .filter(|s| s.key.as_deref() != Some(""))
+            .cloned()
+            .collect();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.sequence = Some(Sequence {
+            rx: record_keys(cancel.clone()),
+            cancel,
+            strokes: Vec::new(),
+            macro_name: name,
+            base,
+            started: Instant::now(),
+            quick: None,
+        });
+        self.capture_controls.clear();
+        self.recording = None;
+        self.graph_sel = None;
+        if let Some(focused) = ctx.memory(|m| m.focused()) {
+            ctx.memory_mut(|m| m.surrender_focus(focused));
+        }
+        self.status = "Aufnahme läuft – Tasten oder Maustasten drücken, dann auf Stopp.".into();
+    }
+
+    /// Solange das "+"-Menü offen ist, wird die nächste Taste oder Maustaste direkt angehängt.
+    pub(crate) fn follow_plus_menu(&mut self, ctx: &egui::Context, menu: Option<PlusMenu>) {
+        let full = self.sequence.as_ref().is_some_and(|s| s.quick.is_none());
+        let Some(menu) = menu else {
+            if !full {
+                self.sequence = None;
+            }
+            return;
+        };
+        if full {
+            return;
+        }
+        // Ohne Fokus nie mitlesen, sonst landen fremde Eingaben im Makro.
+        if !ctx.input(|i| i.focused) {
+            self.sequence = None;
+            self.close_menu = true;
+            ctx.request_repaint();
+            return;
+        }
+        self.capture_controls = menu.rects.to_vec();
+        if self.sequence.as_ref().and_then(|s| s.quick.as_ref()) == Some(&menu.path) {
+            return;
+        }
+        let Some(name) = self.selected.clone() else { return };
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.sequence = Some(Sequence {
+            rx: record_keys(cancel.clone()),
+            cancel,
+            strokes: Vec::new(),
+            macro_name: name,
+            base: Vec::new(),
+            started: Instant::now(),
+            quick: Some(menu.path),
+        });
+    }
+
+    /// Neue Tasten ins Makro übernehmen und die Aufnahme bei Bedarf beenden.
+    fn poll_sequence(&mut self, ctx: &egui::Context, changed: &mut bool) {
+        let Some(seq) = &mut self.sequence else { return };
+        // Ohne Fokus weiterzulesen hieße, fremde Eingaben (Passwörter) mitzuschneiden.
+        let mut stop = None;
+        if !ctx.input(|i| i.focused) {
+            stop = Some("Aufnahme beendet: Fenster hat den Fokus verloren.".to_string());
+        } else if self.view != View::Macros || self.selected.as_ref() != Some(&seq.macro_name) {
+            stop = Some("Aufnahme beendet.".to_string());
+        } else if seq.started.elapsed() > SEQUENCE_MAX || seq.strokes.len() > SEQUENCE_MAX_STROKES {
+            stop = Some("Aufnahme beendet: Obergrenze erreicht.".to_string());
+        }
+        let before = seq.strokes.len();
+        while stop.is_none() {
+            match seq.rx.try_recv() {
+                Ok(Ok(stroke)) => {
+                    // Linksklicks auf die Bedienelemente und außerhalb des Fensters zählen nicht.
+                    let ignored = stroke.is_left_press()
+                        && ctx
+                            .input(|i| i.pointer.latest_pos())
+                            .is_none_or(|p| self.capture_controls.iter().any(|r| r.contains(p)));
+                    if !ignored {
+                        seq.strokes.push(stroke);
+                    }
+                }
+                Ok(Err(e)) => stop = Some(format!("Aufnahme fehlgeschlagen: {e}")),
+                Err(_) => break,
+            }
+        }
+        if let Some(path) = &seq.quick {
+            if stop.is_none() && is_complete(&seq.strokes) {
+                let added = to_steps(&seq.strokes, false);
+                if let Some(level) = self
+                    .cfg
+                    .macros
+                    .get_mut(&seq.macro_name)
+                    .and_then(|m| level_mut(&mut m.steps, path))
+                {
+                    // Der leere Platzhalter eines neuen Makros würde das Speichern verhindern.
+                    level.retain(|s| s.key.as_deref() != Some(""));
+                    level.extend(added);
+                    self.recording = None;
+                    *changed = true;
+                }
+                self.graph_sel = (!path.is_empty()).then(|| path.clone());
+                self.close_menu = true;
+                self.sequence = None;
+                ctx.request_repaint();
+                return;
+            }
+        } else if seq.strokes.len() > before {
+            let recorded = to_steps(&seq.strokes, self.record_times);
+            if let Some(m) = self.cfg.macros.get_mut(&seq.macro_name) {
+                if !recorded.is_empty() {
+                    m.steps = seq.base.iter().cloned().chain(recorded).collect();
+                    *changed = true;
+                }
+            }
+        }
+        match stop {
+            Some(message) => {
+                self.status = message;
+                self.sequence = None;
+            }
+            None => ctx.request_repaint_after(Duration::from_millis(50)),
+        }
+    }
+
+    pub(crate) fn save(&mut self) {
+        match config::save(&self.cfg) {
+            Ok(()) => {
+                self.dirty = false;
+                self.saved = self.cfg.clone();
+                self.status = "Gespeichert – ein laufender Daemon übernimmt die Änderung automatisch.".into();
+            }
+            Err(e) => self.status = format!("Nicht gespeichert: {e}"),
+        }
+    }
+
     pub(crate) fn refresh_device(&mut self) {
         self.dev = None;
         let needle = self
@@ -184,7 +379,46 @@ impl App {
     }
 }
 
+/// Während des Erfassens wirken keine Tasten, und Klicks nur auf den Bedienelementen.
+/// Loslassen geht immer durch, sonst bliebe die Maustaste in egui scheinbar gedrückt.
+fn passes_during_capture(event: &egui::Event, controls: &[egui::Rect]) -> bool {
+    match event {
+        egui::Event::PointerButton { pos, pressed, .. } => !pressed || controls.iter().any(|r| r.contains(*pos)),
+        egui::Event::Key { .. }
+        | egui::Event::Text(_)
+        | egui::Event::Copy
+        | egui::Event::Cut
+        | egui::Event::Paste(_) => false,
+        _ => true,
+    }
+}
+
+/// Die Schrittliste, zu der `path` (Indizes von Wiederholungen) führt.
+fn level_mut<'a>(mut steps: &'a mut Vec<Step>, path: &[usize]) -> Option<&'a mut Vec<Step>> {
+    for &i in path {
+        steps = steps.get_mut(i)?.steps.get_or_insert_with(Vec::new);
+    }
+    Some(steps)
+}
+
+/// Layout laut Hyprland; ohne Antwort bleiben die Tastennamen unübersetzt.
+fn german_layout() -> bool {
+    std::process::Command::new("hyprctl")
+        .args(["getoption", "input:kb_layout"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("str: de"))
+}
+
 impl eframe::App for App {
+    /// Während einer Aufnahme dürfen die Tasten in der Oberfläche nichts auslösen.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if self.sequence.is_some() {
+            raw_input
+                .events
+                .retain(|e| passes_during_capture(e, &self.capture_controls));
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let accent = self.accent();
@@ -244,6 +478,8 @@ impl eframe::App for App {
             }
         }
 
+        self.poll_sequence(&ctx, &mut changed);
+
         self.top_bar(ui, accent);
         self.status_bar(ui);
         self.sidebar(ui, accent, &mut changed);
@@ -289,5 +525,25 @@ impl eframe::App for App {
         if changed {
             self.dirty = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::*;
+
+    #[test]
+    fn only_controls_take_clicks_while_capturing() {
+        let controls = [egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(10.0, 10.0))];
+        let click = |x, pressed| egui::Event::PointerButton {
+            pos: egui::pos2(x, 5.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        assert!(passes_during_capture(&click(5.0, true), &controls));
+        assert!(!passes_during_capture(&click(50.0, true), &controls));
+        assert!(passes_during_capture(&click(50.0, false), &controls));
+        assert!(!passes_during_capture(&egui::Event::Text("a".into()), &controls));
     }
 }
