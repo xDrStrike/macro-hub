@@ -52,7 +52,7 @@ Voraussetzung: Benutzer in Gruppe `input` (für /dev/hidraw* und /dev/uinput).
 
 ## GUI `macro-hub`
 `cargo run -p macro-hub` – Makros bearbeiten (G1-G5), Tastenkombis aufnehmen, Speichern schreibt `config.toml`.
-Einstellungen: Darstellung (Akzentfarbe, gespeichert in `~/.config/macro-hub/ui.toml`) und Gerät
+Einstellungen: Darstellung (Makro-Editor als Liste oder grafisch, Akzentfarbe, gespeichert in `~/.config/macro-hub/ui.toml`) und Gerät
 (Verbindung, Akkuspannung, Protokoll; nur lesende HID++-Abfragen, nur auf der Geräte-Seite),
 Daemon (Status, Start/Stopp/Neustart, Autostart über `systemctl --user`, Log) und Über.
 

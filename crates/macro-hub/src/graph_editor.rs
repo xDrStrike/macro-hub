@@ -1,0 +1,383 @@
+//! Grafische Ansicht der Schritte: Kacheln in Ablaufrichtung. Sie zeigt dieselben `steps` wie die
+//! Liste; "ctrl+tab" erscheint als Strg drücken, Tab drücken, Tab loslassen, Strg loslassen.
+use crate::steps_editor::*;
+use crate::theme::*;
+use crate::widgets::*;
+use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
+use macro_hub_core::config::{Mode, Step, DEFAULT_HOLD_MS};
+use macro_hub_core::keys::parse_combo;
+
+/// Beschriftung einer Taste, wie sie auf deutschen Tastaturen steht.
+fn key_label(name: &str) -> String {
+    match name.trim().to_lowercase().as_str() {
+        "ctrl" | "control" | "leftctrl" | "rightctrl" => "STRG".into(),
+        "shift" | "leftshift" | "rightshift" => "UMSCHALT".into(),
+        "alt" | "leftalt" => "ALT".into(),
+        "altgr" | "rightalt" => "ALT GR".into(),
+        "super" | "meta" | "win" => "SUPER".into(),
+        "tab" => "TABULATOR".into(),
+        "enter" | "return" => "EINGABE".into(),
+        "esc" | "escape" => "ESC".into(),
+        "space" => "LEERTASTE".into(),
+        "backspace" => "RÜCKTASTE".into(),
+        "delete" | "del" => "ENTF".into(),
+        "insert" => "EINFG".into(),
+        "home" => "POS1".into(),
+        "end" => "ENDE".into(),
+        "pageup" | "pgup" => "BILD AUF".into(),
+        "pagedown" | "pgdn" => "BILD AB".into(),
+        "up" => "PFEIL HOCH".into(),
+        "down" => "PFEIL RUNTER".into(),
+        "left" => "PFEIL LINKS".into(),
+        "right" => "PFEIL RECHTS".into(),
+        other => other.to_uppercase(),
+    }
+}
+
+fn click_label(button: &str) -> &'static str {
+    match button {
+        "left" => "LINKSKLICK",
+        "right" => "RECHTSKLICK",
+        "middle" => "MITTELKLICK",
+        "side" => "MAUS ZURÜCK",
+        "extra" => "MAUS VOR",
+        _ => "MAUSTASTE",
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Chip {
+    /// Gedrückt (Pfeil darunter)
+    Press(String),
+    /// Losgelassen (Pfeil darüber)
+    Release(String),
+    /// Ganze Aktion ohne Pfeil
+    Plain(String),
+    /// Zeit (Pause, Haltezeit, Anzahl), umrandet
+    Note(String),
+    /// Unfertig oder ungültig
+    Invalid(String),
+}
+
+/// Kacheln, die einen Schritt darstellen.
+fn chips(step: &Step, show_press_release: bool) -> Vec<Chip> {
+    if let Some(ms) = step.delay_ms {
+        return vec![Chip::Note(format!("{ms} ms"))];
+    }
+    if let Some(n) = step.repeat {
+        let len = step.steps.as_ref().map_or(0, Vec::len);
+        return vec![Chip::Plain(format!("×{n}  {}", steps_label(len).to_uppercase()))];
+    }
+    let names: Vec<String> = match (&step.key, &step.click) {
+        (_, Some(button)) => vec![click_label(button).to_string()],
+        (Some(key), None) if parse_combo(key).is_ok() => key.split('+').map(key_label).collect(),
+        (Some(key), None) if key.trim().is_empty() => return vec![Chip::Invalid("TASTE?".into())],
+        (key, None) => return vec![Chip::Invalid(key.clone().unwrap_or_default())],
+    };
+    let hold = step.hold_ms.filter(|ms| *ms != DEFAULT_HOLD_MS);
+    let mut out = Vec::new();
+    if show_press_release {
+        out.extend(names.iter().cloned().map(Chip::Press));
+        out.extend(hold.map(|ms| Chip::Note(format!("halten {ms} ms"))));
+        out.extend(names.iter().rev().cloned().map(Chip::Release));
+    } else {
+        out.push(Chip::Plain(names.join(" + ")));
+        out.extend(hold.map(|ms| Chip::Note(format!("halten {ms} ms"))));
+    }
+    if let Some(n) = step.count.filter(|n| *n > 1) {
+        out.push(Chip::Note(format!("×{n}")));
+    }
+    out
+}
+
+/// Eine Kachel mit Platz für den Pfeil darüber bzw. darunter.
+fn chip(ui: &mut egui::Ui, chip: &Chip, selected: bool, accent: Color32) -> egui::Response {
+    let (text, fg) = match chip {
+        Chip::Press(t) | Chip::Release(t) | Chip::Plain(t) => (t, TEXT),
+        Chip::Note(t) => (t, MUTED),
+        Chip::Invalid(t) => (t, WARN),
+    };
+    let galley = ui.painter().layout_no_wrap(text.clone(), FontId::monospace(13.0), fg);
+    let size = Vec2::new((galley.size().x + 24.0).max(46.0), 58.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let body = egui::Rect::from_center_size(rect.center(), Vec2::new(rect.width(), 36.0));
+    let fill = match chip {
+        Chip::Note(_) | Chip::Invalid(_) => SURFACE,
+        _ => accent_line(accent),
+    };
+    let border = if selected {
+        Stroke::new(2.0, accent)
+    } else if resp.hovered() {
+        Stroke::new(1.0, MUTED)
+    } else if fill == SURFACE {
+        Stroke::new(1.0, FIELD_LINE)
+    } else {
+        Stroke::NONE
+    };
+    let painter = ui.painter();
+    painter.rect_filled(body, 4.0, fill);
+    painter.rect_stroke(body, 4.0, border, egui::StrokeKind::Inside);
+    painter.galley(body.center() - galley.size() / 2.0, galley, fg);
+    let x = rect.center().x;
+    let triangle =
+        |a: egui::Pos2, b: egui::Pos2, c: egui::Pos2| egui::Shape::convex_polygon(vec![a, b, c], TEXT, Stroke::NONE);
+    match chip {
+        Chip::Press(_) => {
+            let y = body.bottom() + 4.0;
+            painter.add(triangle(
+                egui::pos2(x - 6.0, y),
+                egui::pos2(x + 6.0, y),
+                egui::pos2(x, y + 6.0),
+            ));
+        }
+        Chip::Release(_) => {
+            let y = body.top() - 4.0;
+            painter.add(triangle(
+                egui::pos2(x - 6.0, y),
+                egui::pos2(x, y - 6.0),
+                egui::pos2(x + 6.0, y),
+            ));
+        }
+        _ => {}
+    }
+    resp
+}
+
+/// Symbol eines Makro-Typs: Pfeil (einmal), Kreis (gehalten), Schalter (umschalten).
+pub(crate) fn mode_tile(ui: &mut egui::Ui, mode: Mode, selected: bool, accent: Color32) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(44.0, 36.0), Sense::click());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 4.0, if selected { accent_line(accent) } else { RAISED });
+    let border = if selected { accent } else { FIELD_LINE };
+    painter.rect_stroke(rect, 4.0, Stroke::new(1.0, border), egui::StrokeKind::Inside);
+    let c = rect.center();
+    let line = Stroke::new(2.0, if selected { TEXT } else { MUTED });
+    let tip = match mode {
+        Mode::Once => {
+            painter.line_segment([c - Vec2::new(10.0, 0.0), c + Vec2::new(10.0, 0.0)], line);
+            painter.line_segment([c + Vec2::new(10.0, 0.0), c + Vec2::new(4.0, -6.0)], line);
+            painter.line_segment([c + Vec2::new(10.0, 0.0), c + Vec2::new(4.0, 6.0)], line);
+            "Einmal"
+        }
+        Mode::WhileHeld => {
+            let points = (0..=20)
+                .map(|i| {
+                    let a = -0.9 + i as f32 / 20.0 * 5.2;
+                    c + Vec2::new(a.cos(), a.sin()) * 9.0
+                })
+                .collect::<Vec<_>>();
+            let tail = points[0];
+            painter.add(egui::Shape::line(points, line));
+            painter.line_segment([tail, tail + Vec2::new(1.0, -6.0)], line);
+            painter.line_segment([tail, tail + Vec2::new(-6.0, -1.0)], line);
+            "Wiederholen, solange gehalten"
+        }
+        Mode::Toggle => {
+            let body = egui::Rect::from_center_size(c, Vec2::new(24.0, 14.0));
+            painter.rect_stroke(body, 7.0, line, egui::StrokeKind::Inside);
+            painter.circle_filled(egui::pos2(body.right() - 7.0, c.y), 4.0, line.color);
+            "Umschalter"
+        }
+    };
+    resp.on_hover_text(tip)
+}
+
+pub(crate) struct Graph<'a> {
+    pub(crate) selection: &'a mut Option<Vec<usize>>,
+    pub(crate) recording: &'a mut Option<egui::Id>,
+    pub(crate) captured: &'a mut Option<String>,
+    pub(crate) changed: &'a mut bool,
+    pub(crate) accent: Color32,
+    pub(crate) show_press_release: bool,
+}
+
+fn record_id(path: &[usize]) -> egui::Id {
+    egui::Id::unique(("graph", path))
+}
+
+impl Graph<'_> {
+    /// Eine Kachelreihe samt Feldern des gewählten Schritts; `path` führt zu dieser Ebene.
+    pub(crate) fn level(&mut self, ui: &mut egui::Ui, steps: &mut Vec<Step>, path: &mut Vec<usize>) {
+        let depth = path.len();
+        let selected = self
+            .selection
+            .as_ref()
+            .filter(|s| s.len() > depth && s[..depth] == path[..])
+            .map(|s| (s[depth], s.len() == depth + 1))
+            .filter(|(i, _)| *i < steps.len());
+        let mut clicked = None;
+        let mut add = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
+            for (i, step) in steps.iter().enumerate() {
+                let sel = selected.is_some_and(|(s, _)| s == i);
+                for c in chips(step, self.show_press_release) {
+                    if chip(ui, &c, sel, self.accent).clicked() {
+                        clicked = Some(i);
+                    }
+                }
+                ui.add_space(6.0);
+            }
+            let plus = egui::Button::new(RichText::new("+").size(22.0))
+                .fill(RAISED)
+                .min_size(Vec2::splat(44.0));
+            egui::containers::menu::MenuButton::from_button(plus).ui(ui, |ui| {
+                for (label, kind) in [
+                    ("Taste", Kind::Key),
+                    ("Pause", Kind::Delay),
+                    ("Wiederholen", Kind::Repeat),
+                    ("Mausklick", Kind::Click),
+                ] {
+                    if ui.button(label).clicked() {
+                        add = Some(kind);
+                        ui.close();
+                    }
+                }
+            });
+        });
+
+        if let Some(i) = clicked {
+            path.push(i);
+            *self.selection = Some(path.clone());
+            path.pop();
+            *self.recording = None;
+        }
+        if let Some(kind) = add {
+            let mut step = Step::default();
+            set_kind(&mut step, kind);
+            steps.push(step);
+            path.push(steps.len() - 1);
+            *self.selection = Some(path.clone());
+            // Eine neue Taste wird gleich aufgenommen.
+            *self.recording = (kind == Kind::Key).then(|| record_id(path));
+            path.pop();
+            *self.changed = true;
+            ui.ctx().request_repaint();
+            return;
+        }
+
+        let Some((i, here)) = selected else {
+            return;
+        };
+        path.push(i);
+        if here {
+            self.details(ui, steps, path);
+        }
+        // Wiederholen: die eigene Kachelreihe darunter
+        if let Some(step) = steps.get_mut(path[depth]).filter(|s| s.repeat.is_some()) {
+            ui.add_space(8.0);
+            egui::Frame::new()
+                .stroke(Stroke::new(1.0, FIELD_LINE))
+                .fill(SURFACE)
+                .corner_radius(4.0)
+                .inner_margin(egui::Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    label_caps(ui, "Wird wiederholt");
+                    let inner = step.steps.get_or_insert_with(Vec::new);
+                    self.level(ui, inner, path);
+                });
+        }
+        path.pop();
+    }
+
+    fn details(&mut self, ui: &mut egui::Ui, steps: &mut Vec<Step>, path: &[usize]) {
+        let i = path[path.len() - 1];
+        let len = steps.len();
+        let (mut remove, mut swap) = (false, None);
+        ui.add_space(8.0);
+        ui.push_id(("details", path), |ui| {
+            egui::Frame::new()
+                .stroke(Stroke::new(1.0, LINE))
+                .corner_radius(4.0)
+                .inner_margin(egui::Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        step_fields(
+                            ui,
+                            &mut steps[i],
+                            record_id(path),
+                            self.recording,
+                            self.captured,
+                            self.changed,
+                            self.accent,
+                        );
+                        ui.add_space(16.0);
+                        let small = |text: &str| {
+                            egui::Button::new(RichText::new(text).color(MUTED)).min_size(Vec2::splat(26.0))
+                        };
+                        if ui.add_enabled(i > 0, small("←")).on_hover_text("Nach vorne").clicked() {
+                            swap = Some(i - 1);
+                        }
+                        if ui
+                            .add_enabled(i + 1 < len, small("→"))
+                            .on_hover_text("Nach hinten")
+                            .clicked()
+                        {
+                            swap = Some(i + 1);
+                        }
+                        if ui.add(small("Entfernen")).clicked() {
+                            remove = true;
+                        }
+                    });
+                });
+        });
+        if let Some(to) = swap {
+            steps.swap(i, to);
+            let mut moved = path.to_vec();
+            moved[path.len() - 1] = to;
+            *self.selection = Some(moved);
+            *self.recording = None;
+            *self.changed = true;
+        }
+        if remove {
+            steps.remove(i);
+            *self.selection = None;
+            *self.recording = None;
+            *self.changed = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(k: &str) -> Step {
+        Step {
+            key: Some(k.into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn combo_becomes_press_and_release_chips() {
+        let press = |t: &str| Chip::Press(t.into());
+        let release = |t: &str| Chip::Release(t.into());
+        assert_eq!(
+            chips(&key("ctrl+tab"), true),
+            vec![press("STRG"), press("TABULATOR"), release("TABULATOR"), release("STRG")]
+        );
+        assert_eq!(
+            chips(&key("ctrl+tab"), false),
+            vec![Chip::Plain("STRG + TABULATOR".into())]
+        );
+    }
+
+    #[test]
+    fn hold_count_and_invalid_are_shown() {
+        let held = Step {
+            hold_ms: Some(2000),
+            ..key("f")
+        };
+        assert_eq!(chips(&held, true)[1], Chip::Note("halten 2000 ms".into()));
+        let click = Step {
+            click: Some("left".into()),
+            count: Some(3),
+            ..Default::default()
+        };
+        assert_eq!(chips(&click, false)[1], Chip::Note("×3".into()));
+        assert_eq!(chips(&key(""), true), vec![Chip::Invalid("TASTE?".into())]);
+        assert_eq!(chips(&key("nix"), true), vec![Chip::Invalid("nix".into())]);
+    }
+}

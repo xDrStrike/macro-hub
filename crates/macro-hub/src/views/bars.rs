@@ -3,7 +3,6 @@ use crate::app::{App, View};
 use crate::theme::*;
 use crate::widgets::*;
 use eframe::egui::{self, Color32, RichText, Stroke};
-use macro_hub_core::config;
 
 impl App {
     pub(crate) fn top_bar(&mut self, ui: &mut egui::Ui, accent: Color32) {
@@ -23,15 +22,7 @@ impl App {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if self.view == View::Macros {
                             if primary_button(ui, "Speichern", accent).clicked() && self.dirty {
-                                match config::save(&self.cfg) {
-                                    Ok(()) => {
-                                        self.dirty = false;
-                                        self.status =
-                                            "Gespeichert – ein laufender Daemon übernimmt die Änderung automatisch."
-                                                .into();
-                                    }
-                                    Err(e) => self.status = format!("Nicht gespeichert: {e}"),
-                                }
+                                self.save();
                             }
                             if ui
                                 .add(

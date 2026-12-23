@@ -81,6 +81,32 @@ impl App {
         ui.add_space(22.0);
         hairline(ui, LINE);
         ui.add_space(16.0);
+        ui.label(RichText::new("Makro-Editor").font(semibold(16.0)));
+        ui.label(RichText::new("Wie die Schritte eines Makros dargestellt und bearbeitet werden.").color(MUTED));
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            for (name, kind) in [("Liste", EditorKind::List), ("Grafisch", EditorKind::Graphic)] {
+                let sel = self.ui_cfg.editor == kind;
+                let text = RichText::new(name)
+                    .monospace()
+                    .color(if sel { on_accent(accent) } else { TEXT });
+                let mut b = egui::Button::new(text);
+                if sel {
+                    b = b.fill(accent).stroke(Stroke::NONE);
+                }
+                if ui.add(b).clicked() && !sel {
+                    self.ui_cfg.editor = kind;
+                    self.recording = None;
+                    self.graph_sel = None;
+                    if let Err(e) = self.ui_cfg.save() {
+                        self.status = format!("Ansicht nicht gespeichert: {e}");
+                    }
+                }
+            }
+        });
+        ui.add_space(22.0);
+        hairline(ui, LINE);
+        ui.add_space(16.0);
         label_caps(ui, "Vorschau");
         ui.add_space(10.0);
         egui::Frame::new()

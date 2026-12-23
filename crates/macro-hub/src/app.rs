@@ -52,6 +52,10 @@ pub(crate) struct App {
     pub(crate) dirty: bool,
     /// Id der Zeile, deren Tastenkombination gerade aufgenommen wird
     pub(crate) recording: Option<egui::Id>,
+    /// Grafische Ansicht: Pfad zum gewählten Schritt (Index je Verschachtelung)
+    pub(crate) graph_sel: Option<Vec<usize>>,
+    /// Stand der Datei beim Laden bzw. Speichern, für "Zurücksetzen"
+    pub(crate) saved: Config,
     pub(crate) hex_input: String,
     pub(crate) dev_rx: Option<Receiver<device::Report>>,
     pub(crate) dev: Option<Result<device::DeviceInfo, String>>,
@@ -89,6 +93,7 @@ impl App {
             cfg.devices.keys().next().cloned().unwrap_or_default()
         };
         let mut app = Self {
+            saved: cfg.clone(),
             cfg,
             hex_input: ui_cfg.accent.clone(),
             ui_cfg,
@@ -105,6 +110,7 @@ impl App {
             status,
             dirty: false,
             recording: None,
+            graph_sel: None,
             dev_rx: None,
             dev: None,
             batteries: Vec::new(),
@@ -158,6 +164,17 @@ impl App {
             if let Err(e) = self.ui_cfg.save() {
                 self.status = format!("Farbe nicht gespeichert: {e}");
             }
+        }
+    }
+
+    pub(crate) fn save(&mut self) {
+        match config::save(&self.cfg) {
+            Ok(()) => {
+                self.dirty = false;
+                self.saved = self.cfg.clone();
+                self.status = "Gespeichert – ein laufender Daemon übernimmt die Änderung automatisch.".into();
+            }
+            Err(e) => self.status = format!("Nicht gespeichert: {e}"),
         }
     }
 

@@ -29,6 +29,24 @@ pub struct UiConfig {
     /// Skalierung der gesamten Oberfläche (1.0 = egui-Standard)
     #[serde(default = "default_scale")]
     pub scale: f32,
+    /// Ansicht beim Bearbeiten der Schritte
+    #[serde(default)]
+    pub editor: EditorKind,
+    /// Grafische Ansicht: Drücken und Loslassen als eigene Kacheln
+    #[serde(default = "default_true")]
+    pub show_press_release: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Default, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum EditorKind {
+    #[default]
+    List,
+    Graphic,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_scale() -> f32 {
@@ -42,6 +60,8 @@ impl Default for UiConfig {
         Self {
             accent: DEFAULT_ACCENT.into(),
             scale: default_scale(),
+            editor: EditorKind::default(),
+            show_press_release: true,
         }
     }
 }
@@ -206,4 +226,18 @@ pub fn apply(ctx: &egui::Context, accent: Color32, scale: f32) {
     v.widgets.open.bg_fill = RAISED;
     v.widgets.open.weak_bg_fill = RAISED;
     ctx.set_visuals(v);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sonst gingen mit den neuen Feldern Akzentfarbe und Größe verloren.
+    #[test]
+    fn old_ui_file_still_loads() {
+        let ui: UiConfig = toml::from_str("accent = \"#ff0000\"\nscale = 1.4\n").unwrap();
+        assert_eq!((ui.accent.as_str(), ui.scale), ("#ff0000", 1.4));
+        assert_eq!(ui.editor, EditorKind::List);
+        assert!(ui.show_press_release);
+    }
 }

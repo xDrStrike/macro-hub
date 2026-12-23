@@ -1,6 +1,7 @@
 mod app;
 mod daemon;
 mod device;
+mod graph_editor;
 mod steps_editor;
 mod theme;
 mod views;
