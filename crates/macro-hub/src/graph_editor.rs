@@ -331,7 +331,8 @@ impl Graph<'_> {
         if let Some(d) = dragged {
             if let Some(moved) = self.drop_target(ui, row.response.rect, &places, steps, &d) {
                 *steps = moved;
-                *self.selection = None;
+                // Die Auswahl der Wiederholung bleibt, sonst klappt ihre Reihe zu.
+                *self.selection = (!path.is_empty()).then(|| path.clone());
                 *self.recording = None;
                 *self.changed = true;
                 ui.ctx().request_repaint();
@@ -407,7 +408,13 @@ impl Graph<'_> {
             };
             key(a).cmp(&key(b))
         })?;
-        let left = pointer.x < near.rect.center().x;
+        // Mehrere Kacheln eines unteilbaren Schritts zählen als eine Fläche.
+        let whole = near.before.1 == 0 && near.after == (near.before.0 + 1, 0);
+        let rect = places
+            .iter()
+            .filter(|p| whole && p.before == near.before && p.rect.y_range() == near.rect.y_range())
+            .fold(near.rect, |all, p| all.union(p.rect));
+        let left = pointer.x < rect.center().x;
         let (gap_step, gap_part) = if left { near.before } else { near.after };
         let moved = if d.whole {
             // Ganze Schritte landen nur zwischen Schritten.
@@ -415,19 +422,16 @@ impl Graph<'_> {
         } else {
             move_block(steps, d.step, d.part, gap_step, gap_part)
         }?;
-        let x = if left {
-            near.rect.left() - 4.0
-        } else {
-            near.rect.right() + 4.0
-        };
-        ui.painter()
-            .vline(x, near.rect.y_range(), Stroke::new(3.0, self.accent));
+        let x = if left { rect.left() - 4.0 } else { rect.right() + 4.0 };
+        ui.painter().vline(x, rect.y_range(), Stroke::new(3.0, self.accent));
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         ui.input(|i| i.pointer.any_released()).then_some(moved)
     }
 
     fn details(&mut self, ui: &mut egui::Ui, steps: &mut Vec<Step>, path: &[usize]) {
         let i = path[path.len() - 1];
+        let parent = &path[..path.len() - 1];
+        let row = (!parent.is_empty()).then(|| parent.to_vec());
         let back = i.checked_sub(1).and_then(|to| move_step(steps, i, to));
         let forward = move_step(steps, i, i + 2);
         let (mut remove, mut swap) = (false, None);
@@ -476,14 +480,18 @@ impl Graph<'_> {
             // Beim Zusammenfügen können Schritte verschmelzen, dann gilt die Auswahl nicht mehr.
             let mut selection = path.to_vec();
             selection[path.len() - 1] = to;
-            *self.selection = (moved.len() == steps.len()).then_some(selection);
+            *self.selection = if moved.len() == steps.len() {
+                Some(selection)
+            } else {
+                row.clone()
+            };
             *steps = moved;
             *self.recording = None;
             *self.changed = true;
         }
         if remove {
             remove_step(steps, i);
-            *self.selection = None;
+            *self.selection = row;
             *self.recording = None;
             *self.changed = true;
         }
