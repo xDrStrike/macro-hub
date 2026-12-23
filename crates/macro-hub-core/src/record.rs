@@ -1,5 +1,5 @@
 //! Aus aufgenommenen Tastenereignissen Makro-Schritte bauen.
-use crate::config::Step;
+use crate::config::{Step, DEFAULT_HOLD_MS};
 use evdev::KeyCode;
 
 #[derive(Debug, Clone, Copy)]
@@ -17,8 +17,8 @@ pub struct Recorded {
     pub overlapped: bool,
 }
 
-/// Kürzere Drücke gelten als Antippen und bekommen die Standard-Haltezeit.
-const HOLD_FROM_MS: u64 = 200;
+/// Kürzer hält der Daemon keine Taste.
+const HOLD_MIN_MS: u64 = 12;
 /// Kürzere Lücken werden nicht als Pause übernommen.
 const DELAY_FROM_MS: u64 = 30;
 /// Ab so langer gemeinsamer Zeit ist es mehr als schnelles Tippen.
@@ -63,7 +63,7 @@ struct Held {
 }
 
 /// Jede normale Taste wird ein Schritt samt gehaltener Modifier; ein Modifier allein zählt, wenn er
-/// unbenutzt losgelassen wird. Mit `with_times` werden Lücken zu Pausen und langes Halten zu `hold_ms`.
+/// unbenutzt losgelassen wird. Mit `with_times` werden Lücken zu Pausen und die Haltezeit zu `hold_ms`.
 pub fn to_steps(strokes: &[Stroke], with_times: bool) -> Recorded {
     let mut out = Recorded::default();
     let mut held: Vec<Held> = Vec::new();
@@ -119,8 +119,10 @@ pub fn to_steps(strokes: &[Stroke], with_times: bool) -> Recorded {
                 }
             };
             let duration = s.at_ms.saturating_sub(key.since);
-            if with_times && duration >= HOLD_FROM_MS {
-                out.steps[step].hold_ms = Some(round10(duration));
+            if with_times {
+                let hold = round10(duration).max(HOLD_MIN_MS);
+                // Der Standardwert wird nicht gespeichert.
+                out.steps[step].hold_ms = (hold != DEFAULT_HOLD_MS).then_some(hold);
             }
             out.overlapped |= held.iter().any(|h| {
                 !is_modifier(h.code)
@@ -208,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn rollover_is_two_keys_and_long_hold_is_kept() {
+    fn rollover_is_two_keys_and_hold_is_kept() {
         let fast = [
             (K::KEY_A, true, 0),
             (K::KEY_B, true, 40),
@@ -218,7 +220,7 @@ mod tests {
             (K::KEY_F, false, 1304),
         ];
         let r = run(&fast, true);
-        assert_eq!(short(&r), ["a", "b", "~300", "f@900"]);
+        assert_eq!(short(&r), ["a@60", "b@60", "~300", "f@900"]);
         assert!(!r.overlapped);
         assert_eq!(short(&run(&fast, false)), ["a", "b", "f"]);
     }

@@ -76,8 +76,10 @@ enum Chip {
     Release(String),
     /// Ganze Aktion ohne Pfeil
     Plain(String),
-    /// Zeit (Pause, Haltezeit, Anzahl), umrandet
+    /// Pause oder Anzahl, umrandet
     Note(String),
+    /// Haltezeit, steht ohne Rahmen zwischen Drücken und Loslassen
+    Hold(String),
     /// Unfertig oder ungültig
     Invalid(String),
 }
@@ -85,7 +87,7 @@ enum Chip {
 /// Kacheln, die einen Schritt darstellen.
 fn chips(step: &Step, show_press_release: bool, german: bool) -> Vec<Chip> {
     if let Some(ms) = step.delay_ms {
-        return vec![Chip::Note(format!("{ms} ms"))];
+        return vec![Chip::Note(format!("Pause {ms} ms"))];
     }
     if let Some(n) = step.repeat {
         let len = step.steps.as_ref().map_or(0, Vec::len);
@@ -97,15 +99,15 @@ fn chips(step: &Step, show_press_release: bool, german: bool) -> Vec<Chip> {
         (Some(key), None) if key.trim().is_empty() => return vec![Chip::Invalid("TASTE?".into())],
         (key, None) => return vec![Chip::Invalid(key.clone().unwrap_or_default())],
     };
-    let hold = step.hold_ms.filter(|ms| *ms != DEFAULT_HOLD_MS);
+    let hold = Chip::Hold(format!("{} ms", step.hold_ms.unwrap_or(DEFAULT_HOLD_MS)));
     let mut out = Vec::new();
     if show_press_release {
         out.extend(names.iter().cloned().map(Chip::Press));
-        out.extend(hold.map(|ms| Chip::Note(format!("halten {ms} ms"))));
+        out.push(hold);
         out.extend(names.iter().rev().cloned().map(Chip::Release));
     } else {
         out.push(Chip::Plain(names.join(" + ")));
-        out.extend(hold.map(|ms| Chip::Note(format!("halten {ms} ms"))));
+        out.push(hold);
     }
     if let Some(n) = step.count.filter(|n| *n > 1) {
         out.push(Chip::Note(format!("×{n}")));
@@ -117,21 +119,27 @@ fn chips(step: &Step, show_press_release: bool, german: bool) -> Vec<Chip> {
 fn chip(ui: &mut egui::Ui, chip: &Chip, selected: bool, accent: Color32) -> egui::Response {
     let (text, fg) = match chip {
         Chip::Press(t) | Chip::Release(t) | Chip::Plain(t) => (t, TEXT),
-        Chip::Note(t) => (t, MUTED),
+        Chip::Note(t) | Chip::Hold(t) => (t, MUTED),
         Chip::Invalid(t) => (t, WARN),
     };
     let galley = ui.painter().layout_no_wrap(text.clone(), FontId::monospace(13.0), fg);
-    let size = Vec2::new((galley.size().x + 24.0).max(46.0), 58.0);
+    let size = match chip {
+        Chip::Hold(_) => Vec2::new(galley.size().x + 8.0, 58.0),
+        _ => Vec2::new((galley.size().x + 24.0).max(46.0), 58.0),
+    };
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let body = egui::Rect::from_center_size(rect.center(), Vec2::new(rect.width(), 36.0));
     let fill = match chip {
         Chip::Note(_) | Chip::Invalid(_) => SURFACE,
+        Chip::Hold(_) => Color32::TRANSPARENT,
         _ => accent_line(accent),
     };
-    let border = if selected {
+    let border = if selected && !matches!(chip, Chip::Hold(_)) {
         Stroke::new(2.0, accent)
     } else if resp.hovered() {
         Stroke::new(1.0, MUTED)
+    } else if matches!(chip, Chip::Hold(_)) {
+        Stroke::NONE
     } else if fill == SURFACE {
         Stroke::new(1.0, FIELD_LINE)
     } else {
@@ -376,18 +384,24 @@ mod tests {
         }
     }
 
+    fn hold(t: &str) -> Chip {
+        Chip::Hold(t.into())
+    }
+
     #[test]
     fn combo_becomes_press_and_release_chips() {
         let press = |t: &str| Chip::Press(t.into());
         let release = |t: &str| Chip::Release(t.into());
-        assert_eq!(
-            chips(&key("ctrl+tab"), true, false),
-            vec![press("STRG"), press("TABULATOR"), release("TABULATOR"), release("STRG")]
-        );
-        assert_eq!(
-            chips(&key("ctrl+tab"), false, false),
-            vec![Chip::Plain("STRG + TABULATOR".into())]
-        );
+        let expected = vec![
+            press("STRG"),
+            press("TABULATOR"),
+            hold("50 ms"),
+            release("TABULATOR"),
+            release("STRG"),
+        ];
+        assert_eq!(chips(&key("ctrl+tab"), true, false), expected);
+        let plain = vec![Chip::Plain("STRG + TABULATOR".into()), hold("50 ms")];
+        assert_eq!(chips(&key("ctrl+tab"), false, false), plain);
     }
 
     #[test]
@@ -396,20 +410,20 @@ mod tests {
             hold_ms: Some(2000),
             ..key("f")
         };
-        assert_eq!(chips(&held, true, false)[1], Chip::Note("halten 2000 ms".into()));
+        assert_eq!(chips(&held, true, false)[1], hold("2000 ms"));
         let click = Step {
             click: Some("left".into()),
             count: Some(3),
             ..Default::default()
         };
-        assert_eq!(chips(&click, false, false)[1], Chip::Note("×3".into()));
+        assert_eq!(chips(&click, false, false)[2], Chip::Note("×3".into()));
         assert_eq!(chips(&key(""), true, false), vec![Chip::Invalid("TASTE?".into())]);
         assert_eq!(chips(&key("nix"), true, false), vec![Chip::Invalid("nix".into())]);
     }
 
     #[test]
     fn german_layout_swaps_y_and_z() {
-        assert_eq!(chips(&key("y"), false, true), vec![Chip::Plain("Z".into())]);
-        assert_eq!(chips(&key("y"), false, false), vec![Chip::Plain("Y".into())]);
+        assert_eq!(chips(&key("y"), false, true)[0], Chip::Plain("Z".into()));
+        assert_eq!(chips(&key("y"), false, false)[0], Chip::Plain("Y".into()));
     }
 }
