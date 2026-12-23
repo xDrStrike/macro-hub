@@ -10,6 +10,45 @@ pub struct Stroke {
     pub at_ms: u64,
 }
 
+impl Stroke {
+    /// Drücken der linken Maustaste; sie dient auch zum Bedienen der Oberfläche.
+    pub fn is_left_press(&self) -> bool {
+        self.down && self.code == KeyCode::BTN_LEFT
+    }
+}
+
+/// Name für `click`, falls `code` eine Maustaste ist.
+fn button_name(code: KeyCode) -> Option<&'static str> {
+    Some(match code {
+        KeyCode::BTN_LEFT => "left",
+        KeyCode::BTN_RIGHT => "right",
+        KeyCode::BTN_MIDDLE => "middle",
+        KeyCode::BTN_SIDE => "side",
+        KeyCode::BTN_EXTRA => "extra",
+        _ => return None,
+    })
+}
+
+/// Ob `code` in eine Aufnahme gehört: Tasten und die fünf Maustasten.
+pub fn is_recordable(code: KeyCode) -> bool {
+    button_name(code).is_some() || format!("{code:?}").starts_with("KEY_")
+}
+
+/// Ob mindestens etwas gedrückt und alles wieder losgelassen wurde.
+pub fn is_complete(strokes: &[Stroke]) -> bool {
+    let mut down: Vec<KeyCode> = Vec::new();
+    let mut any = false;
+    for s in strokes {
+        if s.down {
+            any = true;
+            down.push(s.code);
+        } else {
+            down.retain(|c| *c != s.code);
+        }
+    }
+    any && down.is_empty()
+}
+
 /// Kürzer hält der Daemon keine Taste.
 const HOLD_MIN_MS: u64 = 12;
 /// Kürzere Lücken werden nicht als Pause übernommen.
@@ -96,6 +135,10 @@ fn groups(strokes: &[Stroke]) -> Vec<Vec<Stroke>> {
 }
 
 fn overlaps(group: &[Stroke]) -> bool {
+    // "click" kann keine Modifier enthalten, also wird z. B. Strg+Klick einzeln übernommen.
+    if group.iter().any(|s| button_name(s.code).is_some()) && group.iter().any(|s| s.code != group[0].code) {
+        return true;
+    }
     let mut down = 0;
     group.iter().filter(|s| !is_modifier(s.code)).any(|s| {
         down += if s.down { 1 } else { -1 };
@@ -117,9 +160,13 @@ fn exact(steps: &mut Vec<Step>, group: &[Stroke], last_release: Option<u64>, wit
         }
         pressing = s.down;
         let action = if s.down { Action::Press } else { Action::Release };
+        let step = match button_name(s.code) {
+            Some(button) => click_step(button),
+            None => key_step(&[combo_name(s.code)]),
+        };
         steps.push(Step {
             action: Some(action),
-            ..key_step(&[combo_name(s.code)])
+            ..step
         });
         last = Some(s.at_ms);
     }
@@ -145,7 +192,10 @@ fn taps(steps: &mut Vec<Step>, group: &[Stroke], mut last_release: Option<u64>, 
                 names.push(combo_name(h.code));
             }
             names.push(combo_name(s.code));
-            steps.push(key_step(&names));
+            steps.push(match button_name(s.code) {
+                Some(button) => click_step(button),
+                None => key_step(&names),
+            });
             held.push(Held {
                 code: s.code,
                 since: s.at_ms,
@@ -176,6 +226,13 @@ fn taps(steps: &mut Vec<Step>, group: &[Stroke], mut last_release: Option<u64>, 
             }
             last_release = Some(s.at_ms);
         }
+    }
+}
+
+fn click_step(button: &str) -> Step {
+    Step {
+        click: Some(button.into()),
+        ..Default::default()
     }
 }
 
@@ -279,6 +336,38 @@ mod tests {
         ];
         assert_eq!(short(&run(&events, true)), ["+w", "+s", "~50", "-w", "-s", "~300", "a"]);
         assert_eq!(short(&run(&events, false)), ["+w", "+s", "~50", "-w", "-s", "a"]);
+    }
+
+    #[test]
+    fn mouse_buttons_are_recorded() {
+        let click = [(K::BTN_LEFT, true, 0), (K::BTN_LEFT, false, 80)];
+        let steps = run(&click, true);
+        assert_eq!(steps.len(), 1);
+        assert_eq!((steps[0].click.as_deref(), steps[0].hold_ms), (Some("left"), Some(80)));
+
+        let ctrl_click = [
+            (K::KEY_LEFTCTRL, true, 0),
+            (K::BTN_RIGHT, true, 10),
+            (K::BTN_RIGHT, false, 20),
+            (K::KEY_LEFTCTRL, false, 30),
+        ];
+        let steps = run(&ctrl_click, false);
+        assert_eq!(steps[1].click.as_deref(), Some("right"));
+        assert_eq!(steps[1].action, Some(Action::Press));
+        assert!(steps.iter().all(|s| s.key.as_deref() != Some("ctrl+right")));
+    }
+
+    #[test]
+    fn complete_means_pressed_and_released() {
+        let stroke = |down| Stroke {
+            code: K::KEY_A,
+            down,
+            at_ms: 0,
+        };
+        assert!(!is_complete(&[]));
+        assert!(!is_complete(&[stroke(false)]));
+        assert!(!is_complete(&[stroke(true)]));
+        assert!(is_complete(&[stroke(true), stroke(false)]));
     }
 
     #[test]

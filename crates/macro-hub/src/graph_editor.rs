@@ -1,5 +1,6 @@
 //! Grafische Ansicht der Schritte: Kacheln in Ablaufrichtung. Sie zeigt dieselben `steps` wie die
 //! Liste; "ctrl+tab" erscheint als Strg drücken, Tab drücken, Tab loslassen, Strg loslassen.
+use crate::app::PlusMenu;
 use crate::steps_editor::*;
 use crate::theme::*;
 use crate::widgets::*;
@@ -253,6 +254,9 @@ pub(crate) struct Graph<'a> {
     pub(crate) german: bool,
     /// Kein Ziehen, solange eine Folge aufgenommen wird
     pub(crate) locked: bool,
+    /// Wird gesetzt, wenn ein "+"-Menü offen ist
+    pub(crate) menu: &'a mut Option<PlusMenu>,
+    pub(crate) close_menu: bool,
 }
 
 /// Gezogene Kachel: Ebene, Schritt, Block und ob der ganze Schritt wandert.
@@ -324,7 +328,13 @@ impl Graph<'_> {
                 ui.add_space(6.0);
             }
             let plus = egui::Button::new(RichText::new("+").size(22.0)).min_size(Vec2::splat(44.0));
-            egui::containers::menu::MenuButton::from_button(plus).ui(ui, |ui| {
+            let close = self.close_menu;
+            let (button, menu) = egui::containers::menu::MenuButton::from_button(plus).ui(ui, |ui| {
+                if close {
+                    ui.close();
+                }
+                ui.label(RichText::new("Auto erkennen: Taste oder Maustaste drücken").color(self.accent));
+                ui.label(RichText::new("oder wählen:").color(MUTED));
                 for (label, kind) in [
                     ("Taste", Kind::Key),
                     ("Pause", Kind::Delay),
@@ -337,6 +347,12 @@ impl Graph<'_> {
                     }
                 }
             });
+            if let Some(menu) = menu.filter(|_| !close && add.is_none()) {
+                *self.menu = Some(PlusMenu {
+                    path: path.clone(),
+                    rects: [button.rect, menu.response.rect.expand(10.0)],
+                });
+            }
         });
 
         if let Some(d) = dragged {

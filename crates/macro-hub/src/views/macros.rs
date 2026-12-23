@@ -225,12 +225,16 @@ impl App {
     /// Knopf zum Aufnehmen einer ganzen Tastenfolge, für beide Ansichten.
     fn sequence_bar(&mut self, ui: &mut egui::Ui, accent: Color32) {
         ui.horizontal(|ui| {
-            let running = self.sequence.is_some();
+            let running = self.sequence.as_ref().is_some_and(|s| s.quick.is_none());
             let label = if running { "■ STOPP" } else { "● FOLGE AUFNEHMEN" };
             let color = if running { WARN } else { accent };
             let button = egui::Button::new(RichText::new(label).monospace().size(12.0).color(color))
                 .stroke(Stroke::new(1.0, if running { WARN } else { accent_line(accent) }));
-            if ui.add(button).clicked() {
+            let response = ui.add(button);
+            if running {
+                self.capture_controls = vec![response.rect];
+            }
+            if response.clicked() {
                 if running {
                     self.sequence = None;
                     self.status = "Aufnahme beendet.".into();
@@ -243,7 +247,7 @@ impl App {
                 egui::Checkbox::new(&mut self.record_times, "Zeiten mit aufnehmen"),
             );
             if running {
-                ui.label(RichText::new("Tasten drücken – sie werden hinten angehängt.").color(WARN));
+                ui.label(RichText::new("Tasten und Maustasten werden hinten angehängt.").color(WARN));
             }
         });
     }
@@ -282,6 +286,9 @@ impl App {
         hairline(ui, LINE);
         ui.add_space(14.0);
         let height = (ui.available_height() - 52.0).max(120.0);
+        let locked = self.sequence.as_ref().is_some_and(|s| s.quick.is_none());
+        let close_menu = std::mem::take(&mut self.close_menu);
+        let mut menu = None;
         egui::ScrollArea::vertical()
             .max_height(height)
             .auto_shrink([false, false])
@@ -294,7 +301,9 @@ impl App {
                     accent,
                     show_press_release: show,
                     german: self.german_layout,
-                    locked: self.sequence.is_some(),
+                    locked,
+                    menu: &mut menu,
+                    close_menu,
                 };
                 graph.level(ui, &mut m.steps, &mut Vec::new());
             });
@@ -316,6 +325,7 @@ impl App {
                 *changed = true;
             }
         }
+        self.follow_plus_menu(menu);
         if toggle_show != show {
             self.ui_cfg.show_press_release = toggle_show;
             if let Err(e) = self.ui_cfg.save() {

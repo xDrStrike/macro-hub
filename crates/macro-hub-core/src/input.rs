@@ -1,6 +1,6 @@
 //! Eingabegeräte finden, mitlesen und Tasten erkennen (nur lesend).
 use crate::keys::{key_from_name, key_name};
-use crate::record::Stroke;
+use crate::record::{is_recordable, Stroke};
 use evdev::{EventType, KeyCode};
 use std::{
     fs, io,
@@ -121,19 +121,22 @@ impl InputNodes {
     }
 }
 
-/// Alle Tastaturen (Geräte mit Buchstabentasten), ohne die eigenen virtuellen.
-fn keyboards() -> Vec<evdev::Device> {
+/// Alle Tastaturen und Mäuse, ohne die eigenen virtuellen Geräte.
+fn keyboards_and_mice() -> Vec<evdev::Device> {
     sysfs_inputs()
         .filter(|(_, n)| !is_own_device(n))
         .filter_map(|(p, _)| evdev::Device::open(p).ok())
-        .filter(|d| d.supported_keys().is_some_and(|k| k.contains(KeyCode::KEY_A)))
+        .filter(|d| {
+            d.supported_keys()
+                .is_some_and(|k| k.contains(KeyCode::KEY_A) || k.contains(KeyCode::BTN_LEFT))
+        })
         .collect()
 }
 
-/// Liest alle Tastaturen mit, bis `cancel` gesetzt wird oder niemand mehr empfängt. Ohne grab().
+/// Liest alle Tastaturen und Mäuse mit, bis `cancel` gesetzt wird oder niemand mehr empfängt. Ohne grab().
 /// Die Ereignisse werden nur weitergereicht, nie protokolliert.
 pub fn record_keys(cancel: Arc<AtomicBool>) -> Receiver<Result<Stroke, String>> {
-    record_from(keyboards, cancel)
+    record_from(keyboards_and_mice, cancel)
 }
 
 /// Wie `record_keys`; `open` liefert die Geräte, damit Tests keine echten Tastaturen öffnen.
@@ -148,7 +151,7 @@ fn record_from(
         let mut last_ms = 0;
         while !cancel.load(Ordering::Relaxed) {
             if devs.is_empty() {
-                let _ = tx.send(Err("keine lesbare Tastatur gefunden".into()));
+                let _ = tx.send(Err("keine lesbare Tastatur oder Maus gefunden".into()));
                 return;
             }
             let mut fds: Vec<libc::pollfd> = devs
@@ -182,9 +185,9 @@ fn record_from(
                 };
                 for ev in events {
                     let code = KeyCode::new(ev.code());
-                    let is_key = ev.event_type() == EventType::KEY && key_name(code).starts_with("KEY_");
+                    let is_key = ev.event_type() == EventType::KEY && is_recordable(code);
                     if !is_key || !(0..=1).contains(&ev.value()) {
-                        continue; // keine Mausklicks, keine Wiederholungen
+                        continue; // keine Wiederholungen
                     }
                     let down = ev.value() == 1;
                     if down {

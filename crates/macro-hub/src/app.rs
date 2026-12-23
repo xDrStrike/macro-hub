@@ -5,7 +5,7 @@ use crate::{daemon, device};
 use eframe::egui::{self, Color32};
 use macro_hub_core::config::{self, Config, Step};
 use macro_hub_core::input::{list_input_names, record_keys};
-use macro_hub_core::record::{to_steps, Stroke};
+use macro_hub_core::record::{is_complete, to_steps, Stroke};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::Receiver,
@@ -44,6 +44,14 @@ pub(crate) struct Sequence {
     /// Schritte, die vor der Aufnahme schon da waren
     base: Vec<Step>,
     started: Instant,
+    /// Offenes "+"-Menü: Ebene, an die die nächste Eingabe angehängt wird
+    pub(crate) quick: Option<Vec<usize>>,
+}
+
+/// Das gerade offene "+"-Menü: Ebene und die Flächen von Knopf und Menü.
+pub(crate) struct PlusMenu {
+    pub(crate) path: Vec<usize>,
+    pub(crate) rects: [egui::Rect; 2],
 }
 
 impl Drop for Sequence {
@@ -78,6 +86,10 @@ pub(crate) struct App {
     /// Grafische Ansicht: Pfad zum gewählten Schritt (Index je Verschachtelung)
     pub(crate) graph_sel: Option<Vec<usize>>,
     pub(crate) sequence: Option<Sequence>,
+    /// Nur hier wirken Klicks während einer Aufnahme (Stopp-Knopf bzw. Menü).
+    pub(crate) capture_controls: Vec<egui::Rect>,
+    /// Das "+"-Menü im nächsten Durchlauf schließen
+    pub(crate) close_menu: bool,
     /// Aufnahme übernimmt auch Pausen und Haltezeiten
     pub(crate) record_times: bool,
     /// Deutsches Tastaturlayout: Kacheln zeigen z. B. Z für die Taste "y"
@@ -140,6 +152,8 @@ impl App {
             recording: None,
             graph_sel: None,
             sequence: None,
+            capture_controls: Vec::new(),
+            close_menu: false,
             record_times: true,
             german_layout: german_layout(),
             dev_rx: None,
@@ -216,13 +230,44 @@ impl App {
             macro_name: name,
             base,
             started: Instant::now(),
+            quick: None,
         });
+        self.capture_controls.clear();
         self.recording = None;
         self.graph_sel = None;
         if let Some(focused) = ctx.memory(|m| m.focused()) {
             ctx.memory_mut(|m| m.surrender_focus(focused));
         }
-        self.status = "Aufnahme läuft – Tasten drücken, dann mit der Maus auf Stopp.".into();
+        self.status = "Aufnahme läuft – Tasten oder Maustasten drücken, dann auf Stopp.".into();
+    }
+
+    /// Solange das "+"-Menü offen ist, wird die nächste Taste oder Maustaste direkt angehängt.
+    pub(crate) fn follow_plus_menu(&mut self, menu: Option<PlusMenu>) {
+        let full = self.sequence.as_ref().is_some_and(|s| s.quick.is_none());
+        let Some(menu) = menu else {
+            if !full {
+                self.sequence = None;
+            }
+            return;
+        };
+        if full {
+            return;
+        }
+        self.capture_controls = menu.rects.to_vec();
+        if self.sequence.as_ref().and_then(|s| s.quick.as_ref()) == Some(&menu.path) {
+            return;
+        }
+        let Some(name) = self.selected.clone() else { return };
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.sequence = Some(Sequence {
+            rx: record_keys(cancel.clone()),
+            cancel,
+            strokes: Vec::new(),
+            macro_name: name,
+            base: Vec::new(),
+            started: Instant::now(),
+            quick: Some(menu.path),
+        });
     }
 
     /// Neue Tasten ins Makro übernehmen und die Aufnahme bei Bedarf beenden.
@@ -240,12 +285,39 @@ impl App {
         let before = seq.strokes.len();
         while stop.is_none() {
             match seq.rx.try_recv() {
-                Ok(Ok(stroke)) => seq.strokes.push(stroke),
+                Ok(Ok(stroke)) => {
+                    // Linksklicks auf die Bedienelemente und außerhalb des Fensters zählen nicht.
+                    let ignored = stroke.is_left_press()
+                        && ctx
+                            .input(|i| i.pointer.latest_pos())
+                            .is_none_or(|p| self.capture_controls.iter().any(|r| r.contains(p)));
+                    if !ignored {
+                        seq.strokes.push(stroke);
+                    }
+                }
                 Ok(Err(e)) => stop = Some(format!("Aufnahme fehlgeschlagen: {e}")),
                 Err(_) => break,
             }
         }
-        if seq.strokes.len() > before {
+        if let Some(path) = &seq.quick {
+            if stop.is_none() && is_complete(&seq.strokes) {
+                let added = to_steps(&seq.strokes, false);
+                if let Some(level) = self
+                    .cfg
+                    .macros
+                    .get_mut(&seq.macro_name)
+                    .and_then(|m| level_mut(&mut m.steps, path))
+                {
+                    level.extend(added);
+                    *changed = true;
+                }
+                self.graph_sel = (!path.is_empty()).then(|| path.clone());
+                self.close_menu = true;
+                self.sequence = None;
+                ctx.request_repaint();
+                return;
+            }
+        } else if seq.strokes.len() > before {
             let recorded = to_steps(&seq.strokes, self.record_times);
             if let Some(m) = self.cfg.macros.get_mut(&seq.macro_name) {
                 if !recorded.is_empty() {
@@ -297,6 +369,14 @@ impl App {
     }
 }
 
+/// Die Schrittliste, zu der `path` (Indizes von Wiederholungen) führt.
+fn level_mut<'a>(mut steps: &'a mut Vec<Step>, path: &[usize]) -> Option<&'a mut Vec<Step>> {
+    for &i in path {
+        steps = steps.get_mut(i)?.steps.get_or_insert_with(Vec::new);
+    }
+    Some(steps)
+}
+
 /// Layout laut Hyprland; ohne Antwort bleiben die Tastennamen unübersetzt.
 fn german_layout() -> bool {
     std::process::Command::new("hyprctl")
@@ -310,6 +390,9 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         if self.sequence.is_some() {
             raw_input.events.retain(|e| {
+                if let egui::Event::PointerButton { pos, .. } = e {
+                    return self.capture_controls.iter().any(|r| r.contains(*pos));
+                }
                 !matches!(
                     e,
                     egui::Event::Key { .. }
