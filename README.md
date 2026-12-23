@@ -37,7 +37,7 @@ Konfiguration: `~/.config/macro-hub/config.toml` (wird beim ersten Start mit Bei
 Makros liegen als benannte Bibliothek in `[macros."Name"]`, die Tasten verweisen darauf:
 `[keys]` mit `G1 = "Name"`. Makros ohne Zuweisung sind erlaubt. Das alte Format `[keys.G1]` wird
 beim Laden automatisch übernommen.
-Schritte: `key` (Kombi, z. B. `ctrl+shift+t`), `click` (left/right/middle/side/extra, `count`), bei beiden optional `hold_ms` (Haltezeit, Standard 50),
+Schritte: `key` (Kombi, z. B. `ctrl+shift+t`), `click` (left/right/middle/side/extra, `count`), bei beiden optional `hold_ms` (Haltezeit, Standard 50), oder `action` (`press` / `release`: nur drücken oder loslassen; am Ende eines Laufs wird alles losgelassen),
 `delay_ms`, `repeat` + `steps`. Modus pro Taste: `once`, `while_held`, `toggle`.
 `MACROHUB_DEBUG=1` gibt rohe G-Tasten-Reports aus.
 Änderungen an der Datei (z. B. per GUI gespeichert) übernimmt der Daemon automatisch; bei Fehlern bleiben die alten Makros aktiv.
@@ -52,6 +52,8 @@ Voraussetzung: Benutzer in Gruppe `input` (für /dev/hidraw* und /dev/uinput).
 
 ## GUI `macro-hub`
 `cargo run -p macro-hub` – Makros bearbeiten (G1-G5), Tastenkombis aufnehmen, Speichern schreibt `config.toml`.
+In der grafischen Ansicht lassen sich die Kacheln mit der Maus verschieben.
+
 Einstellungen: Darstellung (Makro-Editor als Liste oder grafisch, Akzentfarbe, gespeichert in `~/.config/macro-hub/ui.toml`) und Gerät
 (Verbindung, Akkuspannung, Protokoll; nur lesende HID++-Abfragen, nur auf der Geräte-Seite),
 Daemon (Status, Start/Stopp/Neustart, Autostart über `systemctl --user`, Log) und Über.

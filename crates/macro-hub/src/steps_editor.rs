@@ -2,7 +2,7 @@
 use crate::theme::*;
 use crate::widgets::*;
 use eframe::egui::{self, Color32, FontId, RichText, Stroke, Vec2};
-use macro_hub_core::config::{Step, DEFAULT_HOLD_MS};
+use macro_hub_core::config::{Action, Step, DEFAULT_HOLD_MS};
 use macro_hub_core::keys::parse_combo;
 
 #[derive(PartialEq, Clone, Copy)]
@@ -54,6 +54,29 @@ fn hold_field(ui: &mut egui::Ui, hold_ms: &mut Option<u64>, changed: &mut bool) 
     let field = egui::DragValue::new(&mut ms).range(12..=600_000).suffix(" ms");
     if ui.add(field).changed() {
         *hold_ms = (ms != DEFAULT_HOLD_MS).then_some(ms);
+        *changed = true;
+    }
+}
+
+/// Antippen, nur drücken oder nur loslassen.
+fn action_field(ui: &mut egui::Ui, step: &mut Step, changed: &mut bool) {
+    let name = |a| match a {
+        None => "Antippen",
+        Some(Action::Press) => "Drücken",
+        Some(Action::Release) => "Loslassen",
+    };
+    let before = step.action;
+    egui::ComboBox::from_id_salt("action")
+        .width(90.0)
+        .selected_text(name(step.action))
+        .show_ui(ui, |ui| {
+            for a in [None, Some(Action::Press), Some(Action::Release)] {
+                ui.selectable_value(&mut step.action, a, name(a));
+            }
+        });
+    if step.action != before {
+        step.hold_ms = None;
+        step.count = None;
         *changed = true;
     }
 }
@@ -182,8 +205,12 @@ pub(crate) fn step_fields(
                     ui.memory_mut(|m| m.surrender_focus(focused));
                 }
             }
-            hold_field(ui, &mut step.hold_ms, changed);
-            if let Err(e) = parse_combo(key) {
+            let invalid = parse_combo(key).err();
+            action_field(ui, step, changed);
+            if step.action.is_none() {
+                hold_field(ui, &mut step.hold_ms, changed);
+            }
+            if let Some(e) = invalid {
                 ui.colored_label(Color32::LIGHT_RED, e);
             }
         }
@@ -196,13 +223,16 @@ pub(crate) fn step_fields(
                         *changed |= ui.selectable_value(b, name.to_string(), name).changed();
                     }
                 });
-            let mut n = step.count.unwrap_or(1);
-            ui.label(RichText::new("×").monospace().color(MUTED));
-            if ui.add(egui::DragValue::new(&mut n).range(1..=1000)).changed() {
-                step.count = Some(n);
-                *changed = true;
+            action_field(ui, step, changed);
+            if step.action.is_none() {
+                let mut n = step.count.unwrap_or(1);
+                ui.label(RichText::new("×").monospace().color(MUTED));
+                if ui.add(egui::DragValue::new(&mut n).range(1..=1000)).changed() {
+                    step.count = Some(n);
+                    *changed = true;
+                }
+                hold_field(ui, &mut step.hold_ms, changed);
             }
-            hold_field(ui, &mut step.hold_ms, changed);
         }
         Kind::Delay => {
             let ms = step.delay_ms.get_or_insert(100);

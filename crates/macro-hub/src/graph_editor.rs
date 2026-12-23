@@ -4,7 +4,8 @@ use crate::steps_editor::*;
 use crate::theme::*;
 use crate::widgets::*;
 use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
-use macro_hub_core::config::{Mode, Step, DEFAULT_HOLD_MS};
+use macro_hub_core::blocks::{block_count, hold_state, move_block, move_step, remove_step};
+use macro_hub_core::config::{Action, Mode, Step, DEFAULT_HOLD_MS};
 use macro_hub_core::keys::parse_combo;
 
 /// Beschriftung der physischen Taste `name` auf einem deutschen Layout, wo sie abweicht.
@@ -99,6 +100,18 @@ fn chips(step: &Step, show_press_release: bool, german: bool) -> Vec<Chip> {
         (Some(key), None) if key.trim().is_empty() => return vec![Chip::Invalid("TASTE?".into())],
         (key, None) => return vec![Chip::Invalid(key.clone().unwrap_or_default())],
     };
+    if let Some(action) = step.action {
+        let chip = match action {
+            Action::Press => Chip::Press,
+            Action::Release => Chip::Release,
+        };
+        // Ohne Pfeile muss die Richtung im Text stehen.
+        return match (show_press_release, action) {
+            (true, _) => names.into_iter().map(chip).collect(),
+            (false, Action::Press) => vec![Chip::Plain(format!("{} ▼", names.join(" + ")))],
+            (false, Action::Release) => vec![Chip::Plain(format!("{} ▲", names.join(" + ")))],
+        };
+    }
     let hold = Chip::Hold(format!("{} ms", step.hold_ms.unwrap_or(DEFAULT_HOLD_MS)));
     let mut out = Vec::new();
     if show_press_release {
@@ -116,7 +129,7 @@ fn chips(step: &Step, show_press_release: bool, german: bool) -> Vec<Chip> {
 }
 
 /// Eine Kachel mit Platz für den Pfeil darüber bzw. darunter.
-fn chip(ui: &mut egui::Ui, chip: &Chip, selected: bool, accent: Color32) -> egui::Response {
+fn chip(ui: &mut egui::Ui, chip: &Chip, selected: bool, orphan: bool, accent: Color32) -> egui::Response {
     let (text, fg) = match chip {
         Chip::Press(t) | Chip::Release(t) | Chip::Plain(t) => (t, TEXT),
         Chip::Note(t) | Chip::Hold(t) => (t, MUTED),
@@ -127,7 +140,7 @@ fn chip(ui: &mut egui::Ui, chip: &Chip, selected: bool, accent: Color32) -> egui
         Chip::Hold(_) => Vec2::new(galley.size().x + 8.0, 58.0),
         _ => Vec2::new((galley.size().x + 24.0).max(46.0), 58.0),
     };
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let body = egui::Rect::from_center_size(rect.center(), Vec2::new(rect.width(), 36.0));
     let fill = match chip {
         Chip::Note(_) | Chip::Invalid(_) => SURFACE,
@@ -136,6 +149,8 @@ fn chip(ui: &mut egui::Ui, chip: &Chip, selected: bool, accent: Color32) -> egui
     };
     let border = if selected && !matches!(chip, Chip::Hold(_)) {
         Stroke::new(2.0, accent)
+    } else if orphan {
+        Stroke::new(1.0, WARN)
     } else if resp.hovered() {
         Stroke::new(1.0, MUTED)
     } else if matches!(chip, Chip::Hold(_)) {
@@ -223,6 +238,24 @@ pub(crate) struct Graph<'a> {
     pub(crate) accent: Color32,
     pub(crate) show_press_release: bool,
     pub(crate) german: bool,
+    /// Kein Ziehen, solange eine Folge aufgenommen wird
+    pub(crate) locked: bool,
+}
+
+/// Gezogene Kachel: Ebene, Schritt, Block und ob der ganze Schritt wandert.
+#[derive(Clone)]
+struct Dragged {
+    path: Vec<usize>,
+    step: usize,
+    part: usize,
+    whole: bool,
+}
+
+/// Lage einer Kachel und die Einfügestellen (Schritt, Block) links und rechts von ihr.
+struct Place {
+    rect: egui::Rect,
+    before: (usize, usize),
+    after: (usize, usize),
 }
 
 fn record_id(path: &[usize]) -> egui::Id {
@@ -241,14 +274,39 @@ impl Graph<'_> {
             .filter(|(i, _)| *i < steps.len());
         let mut clicked = None;
         let mut add = None;
-        ui.horizontal_wrapped(|ui| {
+        let states = hold_state(steps);
+        let mut places = Vec::new();
+        let dragged = egui::DragAndDrop::payload::<Dragged>(ui.ctx()).filter(|d| d.path == *path);
+        let row = ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 10.0);
             for (i, step) in steps.iter().enumerate() {
                 let sel = selected.is_some_and(|(s, _)| s == i);
-                for c in chips(step, self.show_press_release, self.german) {
-                    if chip(ui, &c, sel, self.accent).clicked() {
+                let (holding, orphan) = states[i];
+                let mut tiles = chips(step, self.show_press_release, self.german);
+                // Während etwas gedrückt ist, ist eine Pause dessen Haltezeit.
+                if let Some(ms) = step.delay_ms.filter(|_| holding) {
+                    tiles = vec![Chip::Hold(format!("{ms} ms"))];
+                }
+                let split = self.show_press_release && block_count(step) > 1;
+                for (part, c) in tiles.iter().enumerate() {
+                    let resp = chip(ui, c, sel, orphan, self.accent);
+                    if resp.clicked() {
                         clicked = Some(i);
                     }
+                    let is_hold = split && matches!(c, Chip::Hold(_));
+                    if !self.locked && !is_hold {
+                        resp.dnd_set_drag_payload(Dragged {
+                            path: path.clone(),
+                            step: i,
+                            part: if split { part } else { 0 },
+                            whole: !self.show_press_release,
+                        });
+                    }
+                    places.push(Place {
+                        rect: resp.rect,
+                        before: if split { (i, part) } else { (i, 0) },
+                        after: if split { (i, part + 1) } else { (i + 1, 0) },
+                    });
                 }
                 ui.add_space(6.0);
             }
@@ -269,6 +327,17 @@ impl Graph<'_> {
                 }
             });
         });
+
+        if let Some(d) = dragged {
+            if let Some(moved) = self.drop_target(ui, row.response.rect, &places, steps, &d) {
+                *steps = moved;
+                *self.selection = None;
+                *self.recording = None;
+                *self.changed = true;
+                ui.ctx().request_repaint();
+                return;
+            }
+        }
 
         if let Some(i) = clicked {
             path.push(i);
@@ -315,9 +384,52 @@ impl Graph<'_> {
         path.pop();
     }
 
+    /// Zeigt die Einfügestelle unter dem Zeiger und liefert beim Loslassen die neuen Schritte.
+    fn drop_target(
+        &self,
+        ui: &egui::Ui,
+        row: egui::Rect,
+        places: &[Place],
+        steps: &[Step],
+        d: &Dragged,
+    ) -> Option<Vec<Step>> {
+        let pointer = ui.ctx().pointer_interact_pos()?;
+        if !row.expand(12.0).contains(pointer) {
+            return None;
+        }
+        // Zuerst die Zeile, dann die nächste Kachel darin.
+        let near = places.iter().min_by(|a, b| {
+            let key = |p: &Place| {
+                (
+                    (p.rect.center().y - pointer.y).abs().round() as i32,
+                    (p.rect.center().x - pointer.x).abs().round() as i32,
+                )
+            };
+            key(a).cmp(&key(b))
+        })?;
+        let left = pointer.x < near.rect.center().x;
+        let (gap_step, gap_part) = if left { near.before } else { near.after };
+        let moved = if d.whole {
+            // Ganze Schritte landen nur zwischen Schritten.
+            move_step(steps, d.step, if left { near.before.0 } else { near.before.0 + 1 })
+        } else {
+            move_block(steps, d.step, d.part, gap_step, gap_part)
+        }?;
+        let x = if left {
+            near.rect.left() - 4.0
+        } else {
+            near.rect.right() + 4.0
+        };
+        ui.painter()
+            .vline(x, near.rect.y_range(), Stroke::new(3.0, self.accent));
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        ui.input(|i| i.pointer.any_released()).then_some(moved)
+    }
+
     fn details(&mut self, ui: &mut egui::Ui, steps: &mut Vec<Step>, path: &[usize]) {
         let i = path[path.len() - 1];
-        let len = steps.len();
+        let back = i.checked_sub(1).and_then(|to| move_step(steps, i, to));
+        let forward = move_step(steps, i, i + 2);
         let (mut remove, mut swap) = (false, None);
         ui.add_space(8.0);
         ui.push_id(("details", path), |ui| {
@@ -340,15 +452,19 @@ impl Graph<'_> {
                         let small = |text: &str| {
                             egui::Button::new(RichText::new(text).color(MUTED)).min_size(Vec2::splat(26.0))
                         };
-                        if ui.add_enabled(i > 0, small("←")).on_hover_text("Nach vorne").clicked() {
-                            swap = Some(i - 1);
+                        if ui
+                            .add_enabled(back.is_some(), small("←"))
+                            .on_hover_text("Nach vorne")
+                            .clicked()
+                        {
+                            swap = back.clone().map(|s| (s, i - 1));
                         }
                         if ui
-                            .add_enabled(i + 1 < len, small("→"))
+                            .add_enabled(forward.is_some(), small("→"))
                             .on_hover_text("Nach hinten")
                             .clicked()
                         {
-                            swap = Some(i + 1);
+                            swap = forward.clone().map(|s| (s, i + 1));
                         }
                         if ui.add(small("Entfernen")).clicked() {
                             remove = true;
@@ -356,16 +472,17 @@ impl Graph<'_> {
                     });
                 });
         });
-        if let Some(to) = swap {
-            steps.swap(i, to);
-            let mut moved = path.to_vec();
-            moved[path.len() - 1] = to;
-            *self.selection = Some(moved);
+        if let Some((moved, to)) = swap {
+            // Beim Zusammenfügen können Schritte verschmelzen, dann gilt die Auswahl nicht mehr.
+            let mut selection = path.to_vec();
+            selection[path.len() - 1] = to;
+            *self.selection = (moved.len() == steps.len()).then_some(selection);
+            *steps = moved;
             *self.recording = None;
             *self.changed = true;
         }
         if remove {
-            steps.remove(i);
+            remove_step(steps, i);
             *self.selection = None;
             *self.recording = None;
             *self.changed = true;
@@ -425,5 +542,17 @@ mod tests {
     fn german_layout_swaps_y_and_z() {
         assert_eq!(chips(&key("y"), false, true)[0], Chip::Plain("Z".into()));
         assert_eq!(chips(&key("y"), false, false)[0], Chip::Plain("Y".into()));
+    }
+
+    #[test]
+    fn chips_match_the_movable_blocks() {
+        let press = Step {
+            action: Some(Action::Press),
+            ..key("f")
+        };
+        assert_eq!(chips(&press, true, false), vec![Chip::Press("F".into())]);
+        for step in [key("ctrl+tab"), key("f"), press] {
+            assert_eq!(chips(&step, true, false).len(), block_count(&step));
+        }
     }
 }

@@ -280,6 +280,7 @@ impl App {
                     accent,
                     show_press_release: show,
                     german: self.german_layout,
+                    locked: self.sequence.is_some(),
                 };
                 graph.level(ui, &mut m.steps, &mut Vec::new());
             });
