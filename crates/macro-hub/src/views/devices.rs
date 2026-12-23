@@ -206,6 +206,8 @@ impl App {
             }
         });
         ui.add_space(6.0);
+        // Zeilen ohne Abstand wie links bei den Einstellungen und G-Tasten
+        ui.spacing_mut().item_spacing.y = 0.0;
         hairline(ui, LINE_SOFT);
         let names = self.input_names.clone();
         for n in names {
