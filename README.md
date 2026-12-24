@@ -42,7 +42,12 @@ Schritte: `key` (Kombi, z. B. `ctrl+shift+t`), `click` (left/right/middle/side/e
 `MACROHUB_DEBUG=1` gibt rohe G-Tasten-Reports aus.
 Änderungen an der Datei (z. B. per GUI gespeichert) übernimmt der Daemon automatisch; bei Fehlern bleiben die alten Makros aktiv.
 
-Installation (Daemon, GUI, Dienst, Menüeintrag und Icon für den aktuellen Benutzer):
+Installation (Daemon, GUI, Dienst, Menüeintrag und Icon für den aktuellen Benutzer).
+Benötigt git, Rust (cargo), einen C-Compiler und systemd:
+```
+curl -fsSL https://raw.githubusercontent.com/xDrStrike/macro-hub/main/install.sh | sh
+```
+Oder aus einem geklonten Repo:
 ```
 ./contrib/install.sh
 systemctl --user restart macro-hubd
@@ -70,3 +75,8 @@ Makros sind von Geräten getrennt. Die Datei kennt drei Teile:
 Das evdev-Backend liest nur mit und sperrt das Gerät nicht: Die Taste wirkt zusätzlich weiter in Programmen.
 Es werden nur Geräte geöffnet, die in `devices` stehen. `macro-hubd --check` prüft die Datei ohne Hardware.
 Tests: `cargo test --workspace`; die uinput-Tests mit Wegwerf-Gerät: `cargo test --workspace -- --ignored`.
+
+## Lizenz
+
+GPL-3.0-or-later, siehe [LICENSE](LICENSE). Die mitgelieferten IBM-Plex-Schriften stehen unter der
+SIL Open Font License, siehe [OFL.txt](crates/macro-hub/assets/fonts/OFL.txt).

@@ -23,7 +23,8 @@ cargo install --path crates/macro-hub --root "$PREFIX"
 
 mkdir -p "$HOME/.config/systemd/user" "$PREFIX/share/applications" "$PREFIX/share/icons/hicolor/scalable/apps"
 cp contrib/macro-hubd.service "$HOME/.config/systemd/user/"
-cp contrib/macro-hub.desktop "$PREFIX/share/applications/"
+# Voller Pfad, damit der Menüeintrag auch ohne ~/.local/bin im PATH startet.
+sed "s|^Exec=macro-hub$|Exec=$PREFIX/bin/macro-hub|" contrib/macro-hub.desktop >"$PREFIX/share/applications/macro-hub.desktop"
 cp contrib/macro-hub.svg "$PREFIX/share/icons/hicolor/scalable/apps/"
 
 systemctl --user daemon-reload
