@@ -1,10 +1,10 @@
 #!/bin/sh
-# Installiert macro-hubd (Dienst) und macro-hub (GUI) für den aktuellen Benutzer.
+# Installs macro-hubd (service) and macro-hub (GUI) for the current user.
 set -eu
 cd "$(dirname "$0")/.."
 PREFIX="${HOME}/.local"
 
-# Umstieg vom früheren Namen (g915d / g915-hub): Konfiguration übernehmen, Altes entfernen.
+# Migration from the former name (g915d / g915-hub): take over the configuration, remove the old files.
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 if [ -d "$CONF/g915-hub" ] && [ ! -e "$CONF/macro-hub" ]; then
     cp -a "$CONF/g915-hub" "$CONF/macro-hub"
@@ -23,7 +23,7 @@ cargo install --path crates/macro-hub --root "$PREFIX"
 
 mkdir -p "$HOME/.config/systemd/user" "$PREFIX/share/applications" "$PREFIX/share/icons/hicolor/scalable/apps"
 cp contrib/macro-hubd.service "$HOME/.config/systemd/user/"
-# Voller Pfad, damit der Menüeintrag auch ohne ~/.local/bin im PATH startet.
+# Full path, so the menu entry works even without ~/.local/bin in PATH.
 sed "s|^Exec=macro-hub$|Exec=$PREFIX/bin/macro-hub|" contrib/macro-hub.desktop >"$PREFIX/share/applications/macro-hub.desktop"
 cp contrib/macro-hub.svg "$PREFIX/share/icons/hicolor/scalable/apps/"
 
@@ -32,5 +32,5 @@ systemctl --user enable macro-hubd
 command -v update-desktop-database >/dev/null && update-desktop-database "$PREFIX/share/applications" || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$PREFIX/share/icons/hicolor" || true
 
-echo "Fertig. Starte 'Macro Hub' aus dem Anwendungsmenü."
-echo "Dienst jetzt (neu) starten: systemctl --user restart macro-hubd"
+echo "Done. Start 'Macro Hub' from your application menu."
+echo "Now (re)start the service: systemctl --user restart macro-hubd"
