@@ -1,11 +1,14 @@
 [Desktop Entry]
 Type=Application
 Name=Macro Hub
-GenericName=Makro-Editor
-Comment=Makros für Tastaturen und Mäuse
+GenericName=Macro Editor
+GenericName[de]=Makro-Editor
+Comment=Macros for keyboards and mice
+Comment[de]=Makros für Tastaturen und Mäuse
 Exec=macro-hub
 Icon=macro-hub
 Terminal=false
 Categories=Settings;HardwareSettings;
-Keywords=Logitech;G915;Makro;Tastatur;Maus;G-Tasten;
+Keywords=Logitech;G915;Macro;Keyboard;Mouse;G-keys;
+Keywords[de]=Logitech;G915;Makro;Tastatur;Maus;G-Tasten;
 StartupWMClass=macro-hub

@@ -3,6 +3,7 @@ use crate::backend::{evdev::session as evdev_session, hidpp::session as hidpp_se
 use crate::shared::Shared;
 use crate::triggers::Triggers;
 use macro_hub_core::config::{self, Backend, DeviceCfg};
+use macro_hub_core::i18n::tf;
 use std::{sync::Arc, thread, time::Duration};
 
 /// Wartezeit bis zum nächsten Verbindungsversuch.
@@ -51,7 +52,7 @@ pub(crate) fn run_device(alias: &str, shared: &Arc<Shared>, session: Session, re
             Err(e) => {
                 let msg = e.to_string();
                 if msg != last_err {
-                    eprintln!("[{alias}] {msg} – neuer Versuch alle 3 s");
+                    eprintln!("{}", tf("log.retry", &[("alias", alias), ("message", &msg)]));
                     last_err = msg;
                 }
             }

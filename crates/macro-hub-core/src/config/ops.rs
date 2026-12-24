@@ -1,5 +1,6 @@
 //! Änderungen an der Konfiguration, wie die GUI sie vornimmt.
 use super::{unique_name, Backend, Config, DeviceCfg, Macro, Mode, Step};
+use crate::i18n::{t, tf};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum RenameError {
@@ -45,7 +46,7 @@ impl Config {
 
     /// Legt ein neues Makro an und liefert seinen Namen.
     pub fn add_macro(&mut self) -> String {
-        let name = unique_name(&self.macros, "Neues Makro");
+        let name = unique_name(&self.macros, t("macro.new_name"));
         self.macros.insert(
             name.clone(),
             Macro {
@@ -86,7 +87,7 @@ impl Config {
     /// Kopie ohne Zuweisungen; liefert den Namen der Kopie.
     pub fn duplicate_macro(&mut self, name: &str) -> Option<String> {
         let m = self.macros.get(name).cloned()?;
-        let copy = unique_name(&self.macros, &format!("{name} Kopie"));
+        let copy = unique_name(&self.macros, &tf("macro.copy_name", &[("name", name)]));
         self.macros.insert(copy.clone(), m);
         Some(copy)
     }
@@ -179,9 +180,9 @@ mod tests {
     #[test]
     fn add_macro_counts_up() {
         let mut cfg = Config::default();
-        assert_eq!(cfg.add_macro(), "Neues Makro");
-        assert_eq!(cfg.add_macro(), "Neues Makro 2");
-        let m = &cfg.macros["Neues Makro"];
+        assert_eq!(cfg.add_macro(), "New macro");
+        assert_eq!(cfg.add_macro(), "New macro 2");
+        let m = &cfg.macros["New macro"];
         assert_eq!(m.mode, Mode::Once);
         assert_eq!(m.steps.len(), 1);
         assert_eq!(m.steps[0].key.as_deref(), Some(""));
@@ -209,9 +210,9 @@ mod tests {
     #[test]
     fn duplicate_copies_without_bindings() {
         let mut cfg = sample();
-        assert_eq!(cfg.duplicate_macro("A").as_deref(), Some("A Kopie"));
-        assert_eq!(cfg.duplicate_macro("A").as_deref(), Some("A Kopie 2"));
-        assert!(cfg.usages("A Kopie").is_empty());
+        assert_eq!(cfg.duplicate_macro("A").as_deref(), Some("A copy"));
+        assert_eq!(cfg.duplicate_macro("A").as_deref(), Some("A copy 2"));
+        assert!(cfg.usages("A copy").is_empty());
         assert_eq!(cfg.duplicate_macro("nix"), None);
     }
 

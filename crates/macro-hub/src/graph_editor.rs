@@ -7,6 +7,7 @@ use crate::widgets::*;
 use eframe::egui::{self, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use macro_hub_core::blocks::{block_count, hold_state, move_block, move_step, remove_step};
 use macro_hub_core::config::{Action, Mode, Step, DEFAULT_HOLD_MS};
+use macro_hub_core::i18n::{t, tf};
 use macro_hub_core::keys::parse_combo;
 
 /// Beschriftung der physischen Taste `name` auf einem deutschen Layout, wo sie abweicht.
@@ -35,38 +36,38 @@ fn key_label(name: &str, german: bool) -> String {
         return label.into();
     }
     match name.as_str() {
-        "ctrl" | "control" | "leftctrl" | "rightctrl" => "STRG".into(),
-        "shift" | "leftshift" | "rightshift" => "UMSCHALT".into(),
-        "alt" | "leftalt" => "ALT".into(),
-        "altgr" | "rightalt" => "ALT GR".into(),
-        "super" | "meta" | "win" => "SUPER".into(),
-        "tab" => "TABULATOR".into(),
-        "enter" | "return" => "EINGABE".into(),
-        "esc" | "escape" => "ESC".into(),
-        "space" => "LEERTASTE".into(),
-        "backspace" => "RÜCKTASTE".into(),
-        "delete" | "del" => "ENTF".into(),
-        "insert" => "EINFG".into(),
-        "home" => "POS1".into(),
-        "end" => "ENDE".into(),
-        "pageup" | "pgup" => "BILD AUF".into(),
-        "pagedown" | "pgdn" => "BILD AB".into(),
-        "up" => "PFEIL HOCH".into(),
-        "down" => "PFEIL RUNTER".into(),
-        "left" => "PFEIL LINKS".into(),
-        "right" => "PFEIL RECHTS".into(),
+        "ctrl" | "control" | "leftctrl" | "rightctrl" => t("key.ctrl").into(),
+        "shift" | "leftshift" | "rightshift" => t("key.shift").into(),
+        "alt" | "leftalt" => t("key.alt").into(),
+        "altgr" | "rightalt" => t("key.altgr").into(),
+        "super" | "meta" | "win" => t("key.super").into(),
+        "tab" => t("key.tab").into(),
+        "enter" | "return" => t("key.enter").into(),
+        "esc" | "escape" => t("key.esc").into(),
+        "space" => t("key.space").into(),
+        "backspace" => t("key.backspace").into(),
+        "delete" | "del" => t("key.delete").into(),
+        "insert" => t("key.insert").into(),
+        "home" => t("key.home").into(),
+        "end" => t("key.end").into(),
+        "pageup" | "pgup" => t("key.pageup").into(),
+        "pagedown" | "pgdn" => t("key.pagedown").into(),
+        "up" => t("key.up").into(),
+        "down" => t("key.down").into(),
+        "left" => t("key.left").into(),
+        "right" => t("key.right").into(),
         other => other.to_uppercase(),
     }
 }
 
 fn click_label(button: &str) -> &'static str {
     match button {
-        "left" => "LINKSKLICK",
-        "right" => "RECHTSKLICK",
-        "middle" => "MITTELKLICK",
-        "side" => "MAUS ZURÜCK",
-        "extra" => "MAUS VOR",
-        _ => "MAUSTASTE",
+        "left" => t("click.left"),
+        "right" => t("click.right"),
+        "middle" => t("click.middle"),
+        "side" => t("click.side"),
+        "extra" => t("click.extra"),
+        _ => t("click.other"),
     }
 }
 
@@ -89,7 +90,7 @@ enum Chip {
 /// Kacheln, die einen Schritt darstellen.
 fn chips(step: &Step, show_press_release: bool, german: bool) -> Vec<Chip> {
     if let Some(ms) = step.delay_ms {
-        return vec![Chip::Note(format!("Pause {ms} ms"))];
+        return vec![Chip::Note(tf("chip.pause", &[("ms", &ms.to_string())]))];
     }
     if let Some(n) = step.repeat {
         let len = step.steps.as_ref().map_or(0, Vec::len);
@@ -98,7 +99,7 @@ fn chips(step: &Step, show_press_release: bool, german: bool) -> Vec<Chip> {
     let names: Vec<String> = match (&step.key, &step.click) {
         (_, Some(button)) => vec![click_label(button).to_string()],
         (Some(key), None) if parse_combo(key).is_ok() => key.split('+').map(|k| key_label(k, german)).collect(),
-        (Some(key), None) if key.trim().is_empty() => return vec![Chip::Invalid("TASTE?".into())],
+        (Some(key), None) if key.trim().is_empty() => return vec![Chip::Invalid(t("chip.key_missing").into())],
         (key, None) => return vec![Chip::Invalid(key.clone().unwrap_or_default())],
     };
     if let Some(action) = step.action {
@@ -217,7 +218,7 @@ pub(crate) fn mode_tile(ui: &mut egui::Ui, mode: Mode, selected: bool, accent: C
             painter.line_segment([c - Vec2::new(10.0, 0.0), c + Vec2::new(10.0, 0.0)], line);
             painter.line_segment([c + Vec2::new(10.0, 0.0), c + Vec2::new(4.0, -6.0)], line);
             painter.line_segment([c + Vec2::new(10.0, 0.0), c + Vec2::new(4.0, 6.0)], line);
-            "Einmal"
+            t("mode.once.tip")
         }
         Mode::WhileHeld => {
             let points = (0..=20)
@@ -232,13 +233,13 @@ pub(crate) fn mode_tile(ui: &mut egui::Ui, mode: Mode, selected: bool, accent: C
             for side in [dir.rot90(), -dir.rot90()] {
                 painter.line_segment([end + dir * 2.0, end - dir * 4.0 + side * 4.0], line);
             }
-            "Wiederholen, solange gehalten"
+            t("mode.held.tip")
         }
         Mode::Toggle => {
             let body = egui::Rect::from_center_size(c, Vec2::new(24.0, 14.0));
             painter.rect_stroke(body, 7.0, line, egui::StrokeKind::Inside);
             painter.circle_filled(egui::pos2(body.right() - 7.0, c.y), 4.0, line.color);
-            "Umschalter"
+            t("mode.toggle.tip")
         }
     };
     resp.on_hover_text(tip)
@@ -333,13 +334,13 @@ impl Graph<'_> {
                 if close {
                     ui.close();
                 }
-                ui.label(RichText::new("Auto erkennen: Taste oder Maustaste drücken").color(self.accent));
-                ui.label(RichText::new("oder wählen:").color(MUTED));
+                ui.label(RichText::new(t("graph.auto_detect")).color(self.accent));
+                ui.label(RichText::new(t("graph.or_choose")).color(MUTED));
                 for (label, kind) in [
-                    ("Taste", Kind::Key),
-                    ("Pause", Kind::Delay),
-                    ("Wiederholen", Kind::Repeat),
-                    ("Mausklick", Kind::Click),
+                    (t("kind.key"), Kind::Key),
+                    (t("kind.delay"), Kind::Delay),
+                    (t("kind.repeat"), Kind::Repeat),
+                    (t("kind.click"), Kind::Click),
                 ] {
                     if ui.button(label).clicked() {
                         add = Some(kind);
@@ -404,7 +405,7 @@ impl Graph<'_> {
                 .inner_margin(egui::Margin::symmetric(12, 10))
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
-                    label_caps(ui, "Wird wiederholt");
+                    label_caps(ui, t("graph.repeated"));
                     let inner = step.steps.get_or_insert_with(Vec::new);
                     self.level(ui, inner, path);
                 });
@@ -485,19 +486,19 @@ impl Graph<'_> {
                         };
                         if ui
                             .add_enabled(back.is_some(), small("←"))
-                            .on_hover_text("Nach vorne")
+                            .on_hover_text(t("graph.move_back"))
                             .clicked()
                         {
                             swap = back.clone().map(|s| (s, i - 1));
                         }
                         if ui
                             .add_enabled(forward.is_some(), small("→"))
-                            .on_hover_text("Nach hinten")
+                            .on_hover_text(t("graph.move_forward"))
                             .clicked()
                         {
                             swap = forward.clone().map(|s| (s, i + 1));
                         }
-                        if ui.add(small("Entfernen")).clicked() {
+                        if ui.add(small(t("common.remove"))).clicked() {
                             remove = true;
                         }
                     });
@@ -545,14 +546,14 @@ mod tests {
         let press = |t: &str| Chip::Press(t.into());
         let release = |t: &str| Chip::Release(t.into());
         let expected = vec![
-            press("STRG"),
-            press("TABULATOR"),
+            press("CTRL"),
+            press("TAB"),
             hold("50 ms"),
-            release("TABULATOR"),
-            release("STRG"),
+            release("TAB"),
+            release("CTRL"),
         ];
         assert_eq!(chips(&key("ctrl+tab"), true, false), expected);
-        let plain = vec![Chip::Plain("STRG + TABULATOR".into()), hold("50 ms")];
+        let plain = vec![Chip::Plain("CTRL + TAB".into()), hold("50 ms")];
         assert_eq!(chips(&key("ctrl+tab"), false, false), plain);
     }
 
@@ -569,7 +570,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(chips(&click, false, false)[2], Chip::Note("×3".into()));
-        assert_eq!(chips(&key(""), true, false), vec![Chip::Invalid("TASTE?".into())]);
+        assert_eq!(chips(&key(""), true, false), vec![Chip::Invalid("KEY?".into())]);
         assert_eq!(chips(&key("nix"), true, false), vec![Chip::Invalid("nix".into())]);
     }
 

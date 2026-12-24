@@ -181,7 +181,7 @@ fn explicit_binding_wins_over_legacy_keys() {
 fn legacy_keys_need_a_g915_device() {
     let err = parse("[macros.A]\nsteps = []\n[devices.x]\nbackend = \"evdev\"\nmatch = \"x\"\n[keys]\nG1 = \"A\"\n")
         .unwrap_err();
-    assert_eq!(err, "Zuweisung für unbekanntes Gerät 'g915'");
+    assert_eq!(err, "assignment for unknown device 'g915'");
 }
 
 #[test]
@@ -203,44 +203,44 @@ fn validation_error_strings_are_exact() {
         "Step { key: None, click: None, count: None, action: None, hold_ms: None, delay_ms: None, repeat: None, steps: None }";
     const TWO: &str =
         "Step { key: Some(\"a\"), click: None, count: None, action: None, hold_ms: None, delay_ms: Some(1), repeat: None, steps: None }";
-    let kinds = |s: &str| format!("Makro 'A': Schritt {s}: genau eines von key/click/delay_ms/repeat angeben");
+    let kinds = |s: &str| format!("macro 'A': step {s}: give exactly one of key/click/delay_ms/repeat");
     let step = |s: &str| format!("[macros.A]\nsteps = [ {s} ]\n");
     for (input, expected) in [
         (step("{}"), kinds(NONE)),
         (step("{ key = \"a\", delay_ms = 1 }"), kinds(TWO)),
         (step("{ repeat = 2, steps = [ {} ] }"), kinds(NONE)),
-        (step("{ repeat = 2 }"), "Makro 'A': repeat braucht `steps`".into()),
+        (step("{ repeat = 2 }"), "macro 'A': repeat needs `steps`".into()),
         (
             step("{ key = \"zzz\" }"),
-            "Makro 'A': unbekannte Taste 'zzz' (in 'zzz')".into(),
+            "macro 'A': unknown key 'zzz' (in 'zzz')".into(),
         ),
         (
             step("{ click = \"zzz\" }"),
-            "Makro 'A': unbekannte Maustaste 'zzz' (left/right/middle/side/extra)".into(),
+            "macro 'A': unknown mouse button 'zzz' (left/right/middle/side/extra)".into(),
         ),
         (
             "[macros.\" \"]\nsteps = []\n".into(),
-            "Makroname darf nicht leer sein".into(),
+            "macro name must not be empty".into(),
         ),
         (
             "[devices.x]\nbackend = \"evdev\"\nmatch = \" \"\n".into(),
-            "Gerät 'x': Kurzname und match dürfen nicht leer sein".into(),
+            "device 'x': short name and match must not be empty".into(),
         ),
         (
             "[devices.x]\nbackend = \"evdev\"\nmatch = \"x\"\nbuttons = [\"F13\"]\n".into(),
-            "Gerät 'x': ungültiger Tastenname 'F13' (erwartet z. B. KEY_F13 oder BTN_SIDE)".into(),
+            "device 'x': invalid key name 'F13' (expected e.g. KEY_F13 or BTN_SIDE)".into(),
         ),
         (
             "[macros.A]\nsteps = []\n[bindings.g915]\nKEY_F13 = \"A\"\n".into(),
-            "Gerät 'g915': unbekannte Taste 'KEY_F13' (erlaubt: G1-G32)".into(),
+            "device 'g915': unknown key 'KEY_F13' (allowed: G1-G32)".into(),
         ),
         (
             "[bindings.g915]\nG2 = \"nix\"\n".into(),
-            "g915/G2 verweist auf unbekanntes Makro 'nix'".into(),
+            "g915/G2 refers to unknown macro 'nix'".into(),
         ),
         (
             "[macros.A]\nsteps = []\n[bindings.fehlt]\nG1 = \"A\"\n".into(),
-            "Zuweisung für unbekanntes Gerät 'fehlt'".into(),
+            "assignment for unknown device 'fehlt'".into(),
         ),
     ] {
         assert_eq!(parse(&input).unwrap_err(), expected, "{input}");

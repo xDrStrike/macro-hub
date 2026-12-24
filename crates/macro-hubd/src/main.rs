@@ -1,4 +1,5 @@
 use macro_hub_core::config;
+use macro_hub_core::i18n::tf;
 use macro_hubd::{
     engine,
     shared::Shared,
@@ -28,8 +29,8 @@ fn spawn_reloader(shared: Arc<Shared>) {
             thread::sleep(Duration::from_millis(150)); // Datei wird evtl. noch geschrieben
             last = mtime();
             match reload_into(&shared) {
-                Ok(n) => println!("Konfiguration neu geladen: {n} Makro(s)"),
-                Err(e) => eprintln!("Neu laden fehlgeschlagen, alte Einstellungen bleiben aktiv: {e}"),
+                Ok(n) => println!("{}", tf("log.reloaded", &[("n", &n.to_string())])),
+                Err(e) => eprintln!("{}", tf("log.reload_failed", &[("error", &e)])),
             }
         }
     });
@@ -40,12 +41,22 @@ fn check() -> ! {
     match config::load() {
         Ok(c) => {
             println!("OK: {}", config::config_path().display());
-            println!("{} Makro(s):", c.macros.len());
+            println!("{}", tf("log.check_macros", &[("n", &c.macros.len().to_string())]));
             for n in c.macros.keys() {
                 println!("  - {n}");
             }
             for (alias, d) in &c.devices {
-                println!("Gerät {alias} ({:?}, match \"{}\")", d.backend, d.match_name);
+                println!(
+                    "{}",
+                    tf(
+                        "log.check_device",
+                        &[
+                            ("alias", alias),
+                            ("backend", &format!("{:?}", d.backend)),
+                            ("match", &d.match_name)
+                        ]
+                    )
+                );
                 for (button, name) in c.bindings.get(alias).into_iter().flatten() {
                     println!("  {button} -> {name}");
                 }
@@ -53,7 +64,7 @@ fn check() -> ! {
             exit(0)
         }
         Err(e) => {
-            eprintln!("FEHLER: {e}");
+            eprintln!("{}", tf("log.error", &[("error", &e)]));
             exit(1)
         }
     }
@@ -66,19 +77,24 @@ fn main() {
     let cfg = match config::load() {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("Konfigurationsfehler: {e}");
+            eprintln!("{}", tf("log.config_error", &[("error", &e)]));
             exit(1);
         }
     };
     let out = Arc::new(engine::Output::new().unwrap_or_else(|e| {
-        eprintln!("uinput nicht verfügbar: {e} (Gruppe `input`? /dev/uinput vorhanden?)");
+        eprintln!("{}", tf("log.uinput", &[("error", &e.to_string())]));
         exit(1);
     }));
     println!(
-        "{} Makro(s), {} Gerät(e) geladen: {}",
-        cfg.macros.len(),
-        cfg.devices.len(),
-        config::config_path().display()
+        "{}",
+        tf(
+            "log.loaded",
+            &[
+                ("macros", &cfg.macros.len().to_string()),
+                ("devices", &cfg.devices.len().to_string()),
+                ("path", &config::config_path().display().to_string())
+            ]
+        )
     );
     let shared = Shared::new(cfg, out);
 

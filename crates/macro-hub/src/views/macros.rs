@@ -1,4 +1,4 @@
-//! Seite "Makros": Name, Zuweisung, Modus und Schritte.
+//! Seite „Makros“: Name, Zuweisung, Modus und Schritte.
 use crate::app::App;
 use crate::graph_editor::*;
 use crate::steps_editor::*;
@@ -6,6 +6,7 @@ use crate::theme::*;
 use crate::widgets::*;
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use macro_hub_core::config::{Mode, RenameError};
+use macro_hub_core::i18n::{t, tf};
 
 impl App {
     pub(crate) fn new_macro(&mut self) {
@@ -22,18 +23,13 @@ impl App {
         changed: &mut bool,
     ) {
         let Some(mut name) = self.selected.clone().filter(|n| self.cfg.macros.contains_key(n)) else {
-            label_caps(ui, "Makros");
+            label_caps(ui, t("side.macros"));
             ui.add_space(4.0);
-            ui.label(RichText::new("Kein Makro gewählt").font(semibold(28.0)));
+            ui.label(RichText::new(t("macro.none_selected")).font(semibold(28.0)));
             ui.add_space(12.0);
-            ui.label(
-                RichText::new(
-                    "Wähle links ein Makro oder lege ein neues an. Makros müssen keiner Taste zugewiesen sein.",
-                )
-                .color(MUTED),
-            );
+            ui.label(RichText::new(t("macro.none_hint")).color(MUTED));
             ui.add_space(10.0);
-            if primary_button(ui, "+ Neues Makro", accent).clicked() {
+            if primary_button(ui, t("macro.create"), accent).clicked() {
                 self.new_macro();
                 *changed = true;
             }
@@ -44,7 +40,7 @@ impl App {
             self.rename_buf = name.clone();
             self.rename_for = Some(name.clone());
         }
-        label_caps(ui, "Makro");
+        label_caps(ui, t("macro.label"));
         ui.add_space(4.0);
         let (mut delete, mut duplicate) = (false, false);
         ui.horizontal(|ui| {
@@ -52,17 +48,17 @@ impl App {
                 egui::TextEdit::singleline(&mut self.rename_buf)
                     .font(semibold(28.0))
                     .desired_width(420.0)
-                    .hint_text("Name des Makros"),
+                    .hint_text(t("macro.name_hint")),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .add(egui::Button::new(RichText::new("Löschen").color(MUTED)))
+                    .add(egui::Button::new(RichText::new(t("macro.delete")).color(MUTED)))
                     .clicked()
                 {
                     delete = true;
                 }
                 if ui
-                    .add(egui::Button::new(RichText::new("Duplizieren").color(MUTED)))
+                    .add(egui::Button::new(RichText::new(t("macro.duplicate")).color(MUTED)))
                     .clicked()
                 {
                     duplicate = true;
@@ -80,8 +76,8 @@ impl App {
                     name = wanted;
                     *changed = true;
                 }
-                Err(RenameError::Empty) => name_err = Some("Der Name darf nicht leer sein."),
-                Err(RenameError::Taken) => name_err = Some("Dieser Name ist schon vergeben."),
+                Err(RenameError::Empty) => name_err = Some(t("macro.name_empty")),
+                Err(RenameError::Taken) => name_err = Some(t("macro.name_taken")),
             }
         }
         if let Some(e) = name_err {
@@ -90,7 +86,7 @@ impl App {
         // Zuweisung an G-Tasten
         ui.add_space(14.0);
         ui.horizontal(|ui| {
-            label_caps(ui, "Zuweisung");
+            label_caps(ui, t("assign.label"));
             ui.add_space(8.0);
             for key in self.device_buttons() {
                 let owner = self.owner(&key);
@@ -102,7 +98,7 @@ impl App {
                 let (fg, tip) = if mine {
                     ui.painter().rect_filled(rect, 3.0, accent);
                     hover_ring(ui, &resp);
-                    (on_accent(accent), "Klick hebt die Zuweisung auf".to_string())
+                    (on_accent(accent), t("assign.click_remove").to_string())
                 } else {
                     if resp.hovered() {
                         ui.painter().rect_filled(rect, 3.0, HOVER);
@@ -114,8 +110,8 @@ impl App {
                         egui::StrokeKind::Inside,
                     );
                     match &owner {
-                        Some(o) => (MUTED, format!("Belegt mit „{o}“ – Klick übernimmt die Taste")),
-                        None => (TEXT, "Frei – Klick weist diese Taste zu".to_string()),
+                        Some(o) => (MUTED, tf("assign.taken", &[("name", o)])),
+                        None => (TEXT, t("assign.free").to_string()),
                     }
                 };
                 ui.painter().text(
@@ -148,9 +144,9 @@ impl App {
                 })
                 .collect();
             let hint = if used.is_empty() {
-                "Keiner Taste zugewiesen, nur gespeichert".to_string()
+                t("assign.none").to_string()
             } else {
-                format!("Läuft auf {}", used.join(", "))
+                tf("assign.runs_on", &[("keys", &used.join(", "))])
             };
             ui.label(RichText::new(hint).color(MUTED));
         });
@@ -164,9 +160,9 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 28.0;
                 for (mode, label) in [
-                    (Mode::Once, "EINMAL"),
-                    (Mode::WhileHeld, "GEHALTEN"),
-                    (Mode::Toggle, "UMSCHALTER"),
+                    (Mode::Once, t("mode.once.tab")),
+                    (Mode::WhileHeld, t("mode.held.tab")),
+                    (Mode::Toggle, t("mode.toggle.tab")),
                 ] {
                     let sel = m.mode == mode;
                     let text = RichText::new(label)
@@ -226,7 +222,7 @@ impl App {
     fn sequence_bar(&mut self, ui: &mut egui::Ui, accent: Color32) {
         ui.horizontal(|ui| {
             let running = self.sequence.as_ref().is_some_and(|s| s.quick.is_none());
-            let label = if running { "■ STOPP" } else { "● FOLGE AUFNEHMEN" };
+            let label = if running { t("record.stop") } else { t("record.start") };
             let color = if running { WARN } else { accent };
             let button = egui::Button::new(RichText::new(label).monospace().size(12.0).color(color))
                 .stroke(Stroke::new(1.0, if running { WARN } else { accent_line(accent) }));
@@ -237,17 +233,17 @@ impl App {
             if response.clicked() {
                 if running {
                     self.sequence = None;
-                    self.status = "Aufnahme beendet.".into();
+                    self.status = t("record.stopped").into();
                 } else {
                     self.start_sequence(ui.ctx());
                 }
             }
             ui.add_enabled(
                 !running,
-                egui::Checkbox::new(&mut self.record_times, "Zeiten mit aufnehmen"),
+                egui::Checkbox::new(&mut self.record_times, t("record.with_times")),
             );
             if running {
-                ui.label(RichText::new("Tasten und Maustasten werden hinten angehängt.").color(WARN));
+                ui.label(RichText::new(t("record.hint")).color(WARN));
             }
         });
     }
@@ -269,7 +265,7 @@ impl App {
             return;
         };
         ui.horizontal(|ui| {
-            label_caps(ui, "Makro-Typ");
+            label_caps(ui, t("editor.type"));
             for mode in [Mode::Once, Mode::WhileHeld, Mode::Toggle] {
                 if mode_tile(ui, mode, m.mode == mode, accent).clicked() && m.mode != mode {
                     m.mode = mode;
@@ -279,7 +275,7 @@ impl App {
             ui.add_space(8.0);
             ui.label(RichText::new(mode_hint(m.mode)).color(MUTED));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.checkbox(&mut toggle_show, "Drücken/Loslassen anzeigen");
+                ui.checkbox(&mut toggle_show, t("editor.show_press_release"));
             });
         });
         ui.add_space(10.0);
@@ -309,12 +305,12 @@ impl App {
             });
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            let reset_button = egui::Button::new(RichText::new("Zurücksetzen").color(MUTED));
+            let reset_button = egui::Button::new(RichText::new(t("editor.reset")).color(MUTED));
             reset = ui
                 .add_enabled(original.is_some() && self.dirty, reset_button)
-                .on_hover_text("Stellt Typ und Schritte des zuletzt gespeicherten Stands wieder her")
+                .on_hover_text(t("editor.reset_tip"))
                 .clicked();
-            save = primary_button(ui, "Speichern", accent).clicked() && (self.dirty || *changed);
+            save = primary_button(ui, t("common.save"), accent).clicked() && (self.dirty || *changed);
         });
         if reset {
             if let Some(original) = original {
@@ -329,7 +325,7 @@ impl App {
         if toggle_show != show {
             self.ui_cfg.show_press_release = toggle_show;
             if let Err(e) = self.ui_cfg.save() {
-                self.status = format!("Ansicht nicht gespeichert: {e}");
+                self.status = tf("status.view_not_saved", &[("error", &e)]);
             }
         }
         if save {
@@ -342,8 +338,8 @@ impl App {
 
 fn mode_hint(mode: Mode) -> &'static str {
     match mode {
-        Mode::Once => "Ein Durchlauf pro Tastendruck",
-        Mode::WhileHeld => "Schleife, solange die Taste gedrückt ist",
-        Mode::Toggle => "Erster Druck startet, zweiter stoppt",
+        Mode::Once => t("mode.once.hint"),
+        Mode::WhileHeld => t("mode.held.hint"),
+        Mode::Toggle => t("mode.toggle.hint"),
     }
 }

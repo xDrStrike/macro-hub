@@ -1,4 +1,5 @@
 //! Eingabegeräte finden, mitlesen und Tasten erkennen (nur lesend).
+use crate::i18n::{t, tf};
 use crate::keys::{key_from_name, key_name};
 use crate::record::{is_recordable, Stroke};
 use evdev::{EventType, KeyCode};
@@ -70,7 +71,7 @@ impl InputNodes {
     pub fn open(name_part: &str) -> io::Result<(Self, String)> {
         let nodes = find_input_nodes(name_part);
         if nodes.is_empty() {
-            let msg = format!("kein Eingabegerät mit '{name_part}' gefunden");
+            let msg = tf("error.no_input_device", &[("name", name_part)]);
             return Err(io::Error::new(io::ErrorKind::NotFound, msg));
         }
         let devs = nodes
@@ -151,7 +152,7 @@ fn record_from(
         let mut last_ms = 0;
         while !cancel.load(Ordering::Relaxed) {
             if devs.is_empty() {
-                let _ = tx.send(Err("keine lesbare Tastatur oder Maus gefunden".into()));
+                let _ = tx.send(Err(t("error.no_readable_input").into()));
                 return;
             }
             let mut fds: Vec<libc::pollfd> = devs

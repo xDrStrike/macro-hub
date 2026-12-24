@@ -2,6 +2,7 @@
 use crate::theme::*;
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use macro_hub_core::config::Mode;
+use macro_hub_core::i18n::{t, tf};
 
 pub(crate) fn label_caps(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text.to_uppercase()).monospace().size(12.0).color(MUTED));
@@ -70,7 +71,7 @@ pub(crate) fn key_row(
         p.text(
             egui::pos2(x, rect.center().y),
             Align2::LEFT_CENTER,
-            "unbelegt",
+            t("side.unassigned"),
             FontId::proportional(15.5),
             MUTED,
         );
@@ -101,17 +102,17 @@ pub(crate) fn short_name(b: &str) -> &str {
 
 pub(crate) fn steps_label(n: usize) -> String {
     if n == 1 {
-        "1 Schritt".into()
+        t("steps.one").into()
     } else {
-        format!("{n} Schritte")
+        tf("steps.other", &[("n", &n.to_string())])
     }
 }
 
 pub(crate) fn mode_name(mode: Mode) -> &'static str {
     match mode {
-        Mode::Once => "einmal",
-        Mode::WhileHeld => "gehalten",
-        Mode::Toggle => "umschalter",
+        Mode::Once => t("mode.once"),
+        Mode::WhileHeld => t("mode.held"),
+        Mode::Toggle => t("mode.toggle"),
     }
 }
 

@@ -7,6 +7,7 @@ use ::hidpp::{
     FEATURE_WIRELESS_STATUS,
 };
 use macro_hub_core::config::DeviceCfg;
+use macro_hub_core::i18n::{t, tf};
 use std::{
     io,
     sync::Arc,
@@ -23,7 +24,7 @@ pub fn session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &m
     let mut dev = find_device_by_name(&dcfg.match_name)?;
     let gkey = dev
         .feature_index(FEATURE_GKEY)?
-        .ok_or_else(|| io::Error::other("Feature GKEY nicht unterstützt"))?;
+        .ok_or_else(|| io::Error::other(t("log.gkey_unsupported")))?;
     let count = dev.gkey_count(gkey)?;
     let wireless_status = dev.feature_index(FEATURE_WIRELESS_STATUS)?;
     dev.set_gkey_software_mode(gkey, true)?;
@@ -33,9 +34,16 @@ pub fn session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &m
     };
     shared.set_release_hook(alias, Box::new(hook));
     println!(
-        "[{alias}] Verbunden: {} (Index {}), {count} G-Tasten aktiv",
-        dev.path.display(),
-        dev.index
+        "{}",
+        tf(
+            "log.gkeys_connected",
+            &[
+                ("alias", alias),
+                ("path", &dev.path.display().to_string()),
+                ("index", &dev.index.to_string()),
+                ("count", &count.to_string()),
+            ]
+        )
     );
 
     let debug = std::env::var_os("MACROHUB_DEBUG").is_some();
@@ -50,7 +58,7 @@ pub fn session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &m
         // Beim Anstecken bleibt der Funkweg still offen: selbst nach dem Kabel sehen.
         if dev.index != 0xff && last_check.elapsed() >= WIRED_CHECK {
             if find_wired_by_name(&dcfg.match_name).is_some() {
-                println!("[{alias}] Kabel erkannt, wechsle von Funk auf Kabel");
+                println!("{}", tf("log.cable_detected", &[("alias", alias)]));
                 return Ok(());
             }
             last_check = Instant::now();
@@ -64,7 +72,7 @@ pub fn session(alias: &str, dcfg: &DeviceCfg, shared: &Arc<Shared>, triggers: &m
         };
         if is_reconnect_report(&r, dev.index, wireless_status) {
             if reapply_at.is_none() {
-                println!("[{alias}] Tastatur neu verbunden, G-Tasten wieder einschalten");
+                println!("{}", tf("log.keyboard_reconnected", &[("alias", alias)]));
             }
             dev.set_gkey_software_mode(gkey, true)?;
             reapply_at = Some(Instant::now() + REAPPLY_AFTER);

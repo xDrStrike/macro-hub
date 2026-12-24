@@ -1,3 +1,4 @@
+use crate::i18n::tf;
 use evdev::KeyCode;
 use std::str::FromStr;
 
@@ -25,7 +26,7 @@ pub fn parse_combo(s: &str) -> Result<Vec<KeyCode>, String> {
     s.split('+')
         .map(|part| {
             let name = alias(&part.trim().to_lowercase());
-            KeyCode::from_str(&name).map_err(|_| format!("unbekannte Taste '{part}' (in '{s}')"))
+            KeyCode::from_str(&name).map_err(|_| tf("error.unknown_key_in", &[("key", part), ("combo", s)]))
         })
         .collect()
 }
@@ -37,20 +38,18 @@ pub fn parse_button(s: &str) -> Result<KeyCode, String> {
         "middle" => "BTN_MIDDLE",
         "side" => "BTN_SIDE",
         "extra" => "BTN_EXTRA",
-        _ => return Err(format!("unbekannte Maustaste '{s}' (left/right/middle/side/extra)")),
+        _ => return Err(tf("error.unknown_mouse_button", &[("name", s)])),
     };
-    KeyCode::from_str(name).map_err(|_| format!("Maustaste '{s}' nicht gefunden"))
+    KeyCode::from_str(name).map_err(|_| tf("error.mouse_button_missing", &[("name", s)]))
 }
 
 /// Taste oder Maustaste anhand ihres evdev-Namens ("KEY_F13", "BTN_SIDE").
 pub fn key_from_name(name: &str) -> Result<KeyCode, String> {
     let up = name.trim().to_uppercase();
     if !(up.starts_with("KEY_") || up.starts_with("BTN_")) {
-        return Err(format!(
-            "ungültiger Tastenname '{name}' (erwartet z. B. KEY_F13 oder BTN_SIDE)"
-        ));
+        return Err(tf("error.invalid_key_name", &[("name", name)]));
     }
-    KeyCode::from_str(&up).map_err(|_| format!("unbekannte Taste '{name}'"))
+    KeyCode::from_str(&up).map_err(|_| tf("error.unknown_key", &[("name", name)]))
 }
 
 /// Name zu einem Tastencode, wie ihn die Konfiguration verwendet ("KEY_F13").

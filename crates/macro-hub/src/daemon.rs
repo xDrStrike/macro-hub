@@ -1,4 +1,5 @@
 //! Status und Steuerung des macro-hubd-Daemons über `systemctl --user`.
+use macro_hub_core::i18n::t;
 use std::process::Command;
 use std::sync::mpsc::{channel, Receiver};
 
@@ -88,7 +89,7 @@ pub fn act(verb: &str) -> Status {
     let mut st = query();
     match result {
         Some((false, msg)) => st.error = Some(msg.trim().to_string()),
-        None => st.error = Some("systemctl nicht gefunden".into()),
+        None => st.error = Some(t("daemon.no_systemctl").into()),
         _ => {}
     }
     st

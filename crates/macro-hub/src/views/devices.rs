@@ -1,19 +1,20 @@
-//! Seite "Geräte".
+//! Seite „Geräte“.
 use crate::app::{App, Learn};
 use crate::theme::*;
 use crate::widgets::*;
 use eframe::egui::{self, Color32, FontId, RichText, Vec2};
 use macro_hub_core::config::{self, is_valid_alias, parse_button_list};
+use macro_hub_core::i18n::{t, tf};
 use macro_hub_core::input::{capture_button, list_input_names};
 use std::sync::{atomic::AtomicBool, Arc};
 
 impl App {
     pub(crate) fn devices_view(&mut self, ui: &mut egui::Ui, accent: Color32, changed: &mut bool) {
-        label_caps(ui, "Einstellungen");
+        label_caps(ui, t("common.settings"));
         ui.add_space(4.0);
-        ui.label(RichText::new("Geräte").font(semibold(28.0)));
+        ui.label(RichText::new(t("nav.devices")).font(semibold(28.0)));
         ui.add_space(6.0);
-        ui.label(RichText::new("Tastaturen und Mäuse, deren Tasten Makros auslösen können.").color(MUTED));
+        ui.label(RichText::new(t("devices.subtitle")).color(MUTED));
         ui.add_space(18.0);
         ui.set_max_width(720.0);
         let aliases: Vec<String> = self.cfg.devices.keys().cloned().collect();
@@ -28,14 +29,17 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(&alias).font(semibold(16.0)));
                 let kind = if d.backend == config::Backend::Hidpp {
-                    "HID++ · Logitech G-Tasten"
+                    t("devices.kind_hidpp")
                 } else {
-                    "evdev · beliebiges Gerät"
+                    t("devices.kind_evdev")
                 };
                 ui.label(RichText::new(kind).monospace().size(12.0).color(MUTED));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .add_enabled(!only_one, egui::Button::new(RichText::new("Entfernen").color(MUTED)))
+                        .add_enabled(
+                            !only_one,
+                            egui::Button::new(RichText::new(t("common.remove")).color(MUTED)),
+                        )
                         .clicked()
                     {
                         remove = Some(alias.clone());
@@ -49,7 +53,7 @@ impl App {
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
                         ui.set_min_size(Vec2::new(150.0, 26.0));
-                        ui.label(RichText::new("Name enthält").color(MUTED));
+                        ui.label(RichText::new(t("devices.name_contains")).color(MUTED));
                     },
                 );
                 *changed |= ui
@@ -68,9 +72,9 @@ impl App {
                         ui.set_min_size(Vec2::new(150.0, 26.0));
                         ui.label(
                             RichText::new(if d.backend == config::Backend::Hidpp {
-                                "G-Tasten"
+                                t("devices.gkeys")
                             } else {
-                                "Tasten"
+                                t("devices.keys")
                             })
                             .color(MUTED),
                         );
@@ -91,7 +95,7 @@ impl App {
                         egui::TextEdit::singleline(buf)
                             .desired_width(420.0)
                             .font(FontId::monospace(13.0))
-                            .hint_text("z. B. KEY_F13, BTN_SIDE"),
+                            .hint_text(t("devices.buttons_hint")),
                     );
                     if r.changed() {
                         d.buttons = parse_button_list(buf);
@@ -103,12 +107,12 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.add_space(150.0 + ui.spacing().item_spacing.x);
                     if self.learn.as_ref().is_some_and(|l| l.alias == alias) {
-                        ui.label(RichText::new("Jetzt die Taste am Gerät drücken … (Esc bricht ab)").color(accent));
-                        if ui.button("Abbrechen").clicked() {
+                        ui.label(RichText::new(t("devices.press_now")).color(accent));
+                        if ui.button(t("common.cancel")).clicked() {
                             self.learn = None;
                         }
                     } else if ui
-                        .button(RichText::new("+ TASTE ERKENNEN").monospace().size(12.0).color(accent))
+                        .button(RichText::new(t("devices.detect")).monospace().size(12.0).color(accent))
                         .clicked()
                     {
                         // Fokus abgeben, damit die gedrückte Taste nicht im Textfeld oder auf dem Knopf landet
@@ -139,26 +143,26 @@ impl App {
         }
 
         ui.add_space(22.0);
-        ui.label(RichText::new("Gerät hinzufügen").font(semibold(16.0)));
-        ui.label(RichText::new("Beliebige Tastatur oder Maus über evdev. Die Taste wirkt zusätzlich weiter im Programm, das Gerät wird nicht gesperrt.").color(MUTED));
+        ui.label(RichText::new(t("devices.add_title")).font(semibold(16.0)));
+        ui.label(RichText::new(t("devices.add_hint")).color(MUTED));
         ui.add_space(10.0);
         let mut alias_field = None;
         ui.horizontal(|ui| {
-            label_caps(ui, "Kurzname");
+            label_caps(ui, t("devices.alias"));
             alias_field = Some(
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_alias)
                         .desired_width(130.0)
                         .font(FontId::monospace(13.0))
-                        .hint_text("numpad"),
+                        .hint_text(t("devices.alias_example")),
                 ),
             );
-            label_caps(ui, "Name enthält");
+            label_caps(ui, t("devices.name_contains"));
             ui.add(
                 egui::TextEdit::singleline(&mut self.new_match)
                     .desired_width(260.0)
                     .font(FontId::monospace(13.0))
-                    .hint_text("Teil des Gerätenamens"),
+                    .hint_text(t("devices.match_hint")),
             );
         });
         let alias = self.new_alias.trim().to_string();
@@ -170,7 +174,7 @@ impl App {
             if ui
                 .add_enabled(
                     ok,
-                    egui::Button::new(RichText::new("+ HINZUFÜGEN").monospace().size(12.0).color(if ok {
+                    egui::Button::new(RichText::new(t("devices.add")).monospace().size(12.0).color(if ok {
                         accent
                     } else {
                         MUTED
@@ -182,21 +186,21 @@ impl App {
                 self.device = alias.clone();
                 self.new_alias.clear();
                 self.new_match.clear();
-                self.status = "Gerät hinzugefügt – jetzt über „Taste erkennen“ seine Tasten aufnehmen.".into();
+                self.status = t("status.device_added").into();
                 *changed = true;
             }
             if !alias.is_empty() && !alias_ok {
-                ui.label(RichText::new("Kurzname: nur Buchstaben, Ziffern, - und _").color(WARN));
+                ui.label(RichText::new(t("devices.alias_invalid")).color(WARN));
             } else if !alias.is_empty() && !free {
-                ui.label(RichText::new("Dieser Kurzname ist schon vergeben.").color(WARN));
+                ui.label(RichText::new(t("devices.alias_taken")).color(WARN));
             }
         });
         ui.add_space(18.0);
         ui.horizontal(|ui| {
-            label_caps(ui, "Erkannte Eingabegeräte");
+            label_caps(ui, t("devices.detected"));
             if ui
                 .add(
-                    egui::Button::new(RichText::new("AKTUALISIEREN").monospace().size(12.0).color(MUTED))
+                    egui::Button::new(RichText::new(t("devices.refresh")).monospace().size(12.0).color(MUTED))
                         .frame_when_inactive(false),
                 )
                 .clicked()
@@ -219,9 +223,9 @@ impl App {
                 .map(|(alias, _)| alias.clone());
             let selected = self.new_match == n;
             let sub = match (&used, selected) {
-                (_, true) => "ausgewählt – oben Kurzname eingeben".to_string(),
-                (Some(alias), false) => format!("eingerichtet als {alias}"),
-                (None, false) => "anklicken zum Hinzufügen".to_string(),
+                (_, true) => t("devices.row_selected").to_string(),
+                (Some(alias), false) => tf("devices.row_configured", &[("alias", alias)]),
+                (None, false) => t("devices.row_add").to_string(),
             };
             if library_row(ui, &n, &sub, "", selected, accent) {
                 self.new_match = n;

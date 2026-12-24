@@ -3,6 +3,7 @@ use crate::theme::*;
 use crate::widgets::*;
 use eframe::egui::{self, Color32, FontId, RichText, Stroke, Vec2};
 use macro_hub_core::config::{Action, Step, DEFAULT_HOLD_MS};
+use macro_hub_core::i18n::t;
 use macro_hub_core::keys::parse_combo;
 
 #[derive(PartialEq, Clone, Copy)]
@@ -50,7 +51,7 @@ pub(crate) fn set_kind(s: &mut Step, k: Kind) {
 /// Haltezeit von Taste oder Mausklick; der Standardwert wird nicht gespeichert.
 fn hold_field(ui: &mut egui::Ui, hold_ms: &mut Option<u64>, changed: &mut bool) {
     let mut ms = hold_ms.unwrap_or(DEFAULT_HOLD_MS);
-    ui.label(RichText::new("halten").color(MUTED));
+    ui.label(RichText::new(t("step.hold")).color(MUTED));
     let field = egui::DragValue::new(&mut ms).range(12..=600_000).suffix(" ms");
     if ui.add(field).changed() {
         *hold_ms = (ms != DEFAULT_HOLD_MS).then_some(ms);
@@ -58,12 +59,25 @@ fn hold_field(ui: &mut egui::Ui, hold_ms: &mut Option<u64>, changed: &mut bool) 
     }
 }
 
+/// Anzeigename einer Maustaste; unbekannte Werte bleiben, wie sie sind.
+fn button_text(name: &str) -> String {
+    match name {
+        "left" => t("button.left"),
+        "right" => t("button.right"),
+        "middle" => t("button.middle"),
+        "side" => t("button.side"),
+        "extra" => t("button.extra"),
+        other => other,
+    }
+    .to_string()
+}
+
 /// Antippen, nur drücken oder nur loslassen.
 fn action_field(ui: &mut egui::Ui, step: &mut Step, changed: &mut bool) {
     let name = |a| match a {
-        None => "Antippen",
-        Some(Action::Press) => "Drücken",
-        Some(Action::Release) => "Loslassen",
+        None => t("step.tap"),
+        Some(Action::Press) => t("step.press"),
+        Some(Action::Release) => t("step.release"),
     };
     let before = step.action;
     egui::ComboBox::from_id_salt("action")
@@ -161,16 +175,16 @@ pub(crate) fn step_fields(
     egui::ComboBox::from_id_salt("kind")
         .width(110.0)
         .selected_text(match kind {
-            Kind::Key => "Taste",
-            Kind::Click => "Mausklick",
-            Kind::Delay => "Pause",
-            Kind::Repeat => "Wiederholen",
+            Kind::Key => t("kind.key"),
+            Kind::Click => t("kind.click"),
+            Kind::Delay => t("kind.delay"),
+            Kind::Repeat => t("kind.repeat"),
         })
         .show_ui(ui, |ui| {
-            ui.selectable_value(&mut kind, Kind::Key, "Taste");
-            ui.selectable_value(&mut kind, Kind::Click, "Mausklick");
-            ui.selectable_value(&mut kind, Kind::Delay, "Pause");
-            ui.selectable_value(&mut kind, Kind::Repeat, "Wiederholen");
+            ui.selectable_value(&mut kind, Kind::Key, t("kind.key"));
+            ui.selectable_value(&mut kind, Kind::Click, t("kind.click"));
+            ui.selectable_value(&mut kind, Kind::Delay, t("kind.delay"));
+            ui.selectable_value(&mut kind, Kind::Repeat, t("kind.repeat"));
         });
     if kind != before {
         set_kind(step, kind);
@@ -192,10 +206,10 @@ pub(crate) fn step_fields(
                     egui::TextEdit::singleline(key)
                         .font(FontId::monospace(13.0))
                         .desired_width(180.0)
-                        .hint_text("z. B. ctrl+shift+t"),
+                        .hint_text(t("step.combo_hint")),
                 )
                 .changed();
-            let label = if rec { "● DRÜCKE TASTE…" } else { "AUFNEHMEN" };
+            let label = if rec { t("step.capturing") } else { t("step.capture") };
             let btn = egui::Button::new(RichText::new(label).monospace().size(12.0).color(accent))
                 .stroke(Stroke::new(1.0, accent_line(accent)));
             if ui.add(btn).clicked() {
@@ -217,10 +231,10 @@ pub(crate) fn step_fields(
         Kind::Click => {
             let b = step.click.get_or_insert_with(|| "left".into());
             egui::ComboBox::from_id_salt("btn")
-                .selected_text(b.clone())
+                .selected_text(button_text(b))
                 .show_ui(ui, |ui| {
                     for name in ["left", "right", "middle", "side", "extra"] {
-                        *changed |= ui.selectable_value(b, name.to_string(), name).changed();
+                        *changed |= ui.selectable_value(b, name.to_string(), button_text(name)).changed();
                     }
                 });
             action_field(ui, step, changed);
@@ -323,10 +337,10 @@ pub(crate) fn steps_editor(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 18.0;
         for (label, kind) in [
-            ("+ TASTE", Kind::Key),
-            ("+ PAUSE", Kind::Delay),
-            ("+ WIEDERHOLEN", Kind::Repeat),
-            ("+ MAUSKLICK", Kind::Click),
+            (t("add.key"), Kind::Key),
+            (t("add.delay"), Kind::Delay),
+            (t("add.repeat"), Kind::Repeat),
+            (t("add.click"), Kind::Click),
         ] {
             let b =
                 egui::Button::new(RichText::new(label).monospace().size(12.0).color(accent)).frame_when_inactive(false);

@@ -91,7 +91,7 @@ fn unique_name_counts_up() {
 #[test]
 fn example_config_is_valid() {
     let cfg = parse(EXAMPLE).unwrap();
-    assert_eq!(cfg.bindings["g915"]["G1"], "Kopieren");
+    assert_eq!(cfg.bindings["g915"]["G1"], "Copy");
 }
 
 #[test]

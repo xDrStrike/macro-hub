@@ -2,6 +2,7 @@
 use crate::engine;
 use crate::shared::Shared;
 use macro_hub_core::config::{Macro, Mode};
+use macro_hub_core::i18n::tf;
 use std::{
     collections::HashMap,
     sync::{
@@ -69,7 +70,7 @@ impl Triggers {
             let mut held = engine::Held::new();
             loop {
                 if let Err(e) = engine::run_steps(&m.steps, &out, &stop, &mut held) {
-                    eprintln!("Makro-Fehler: {e}");
+                    eprintln!("{}", tf("log.macro_error", &[("error", &e)]));
                     break;
                 }
                 if m.mode == Mode::Once || stop.load(Ordering::Relaxed) {

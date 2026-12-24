@@ -4,6 +4,7 @@ use crate::theme::{self, *};
 use crate::{daemon, device};
 use eframe::egui::{self, Color32};
 use macro_hub_core::config::{self, Config, Step};
+use macro_hub_core::i18n::{set_language, t, tf};
 use macro_hub_core::input::{list_input_names, record_keys};
 use macro_hub_core::record::{is_complete, to_steps, Stroke};
 use std::sync::{
@@ -109,11 +110,18 @@ pub(crate) struct App {
 
 impl App {
     pub(crate) fn new() -> Self {
-        let (cfg, status) = match config::load() {
-            Ok(c) => (c, format!("Geladen: {}", config::config_path().display())),
-            Err(e) => (Config::default(), format!("Fehler beim Laden: {e}")),
-        };
         let ui_cfg = UiConfig::load();
+        set_language(ui_cfg.language);
+        let (cfg, status) = match config::load() {
+            Ok(c) => (
+                c,
+                tf(
+                    "status.loaded",
+                    &[("path", &config::config_path().display().to_string())],
+                ),
+            ),
+            Err(e) => (Config::default(), tf("status.load_failed", &[("error", &e)])),
+        };
         // Nur zum Testen: Startansicht und Taste per Umgebungsvariable wählen.
         let view = match std::env::var("MACROHUB_VIEW").as_deref() {
             Ok("appearance") => View::Appearance,
@@ -188,7 +196,7 @@ impl App {
         match self.cfg.devices.get(alias) {
             Some(d) => d.title.clone().unwrap_or_else(|| {
                 if d.backend == config::Backend::Hidpp {
-                    format!("{} G-Tasten", alias.to_uppercase())
+                    tf("devices.gkeys_title", &[("name", &alias.to_uppercase())])
                 } else {
                     alias.to_string()
                 }
@@ -207,7 +215,7 @@ impl App {
             self.hex_input = self.ui_cfg.accent.clone();
             theme::apply(ctx, self.ui_cfg.color(), self.ui_cfg.scale);
             if let Err(e) = self.ui_cfg.save() {
-                self.status = format!("Farbe nicht gespeichert: {e}");
+                self.status = tf("status.color_not_saved", &[("error", &e)]);
             }
         }
     }
@@ -238,7 +246,7 @@ impl App {
         if let Some(focused) = ctx.memory(|m| m.focused()) {
             ctx.memory_mut(|m| m.surrender_focus(focused));
         }
-        self.status = "Aufnahme läuft – Tasten oder Maustasten drücken, dann auf Stopp.".into();
+        self.status = t("record.running").into();
     }
 
     /// Solange das "+"-Menü offen ist, wird die nächste Taste oder Maustaste direkt angehängt.
@@ -283,11 +291,11 @@ impl App {
         // Ohne Fokus weiterzulesen hieße, fremde Eingaben (Passwörter) mitzuschneiden.
         let mut stop = None;
         if !ctx.input(|i| i.focused) {
-            stop = Some("Aufnahme beendet: Fenster hat den Fokus verloren.".to_string());
+            stop = Some(t("record.stopped_focus").to_string());
         } else if self.view != View::Macros || self.selected.as_ref() != Some(&seq.macro_name) {
-            stop = Some("Aufnahme beendet.".to_string());
+            stop = Some(t("record.stopped").to_string());
         } else if seq.started.elapsed() > SEQUENCE_MAX || seq.strokes.len() > SEQUENCE_MAX_STROKES {
-            stop = Some("Aufnahme beendet: Obergrenze erreicht.".to_string());
+            stop = Some(t("record.stopped_limit").to_string());
         }
         let before = seq.strokes.len();
         while stop.is_none() {
@@ -302,7 +310,7 @@ impl App {
                         seq.strokes.push(stroke);
                     }
                 }
-                Ok(Err(e)) => stop = Some(format!("Aufnahme fehlgeschlagen: {e}")),
+                Ok(Err(e)) => stop = Some(tf("record.failed", &[("error", &e)])),
                 Err(_) => break,
             }
         }
@@ -350,9 +358,9 @@ impl App {
             Ok(()) => {
                 self.dirty = false;
                 self.saved = self.cfg.clone();
-                self.status = "Gespeichert – ein laufender Daemon übernimmt die Änderung automatisch.".into();
+                self.status = t("status.saved").into();
             }
-            Err(e) => self.status = format!("Nicht gespeichert: {e}"),
+            Err(e) => self.status = tf("status.not_saved", &[("error", &e)]),
         }
     }
 
@@ -443,15 +451,12 @@ impl eframe::App for App {
                             if let Some(buttons) = self.cfg.add_button(&alias, &key) {
                                 let list = buttons.join(", ");
                                 self.dev_edit.insert(alias, list);
-                                self.status = format!("{key} erkannt – zum Übernehmen speichern.");
+                                self.status = tf("status.key_detected", &[("key", &key)]);
                                 changed = true;
                             }
                         }
-                        Ok(None) => {
-                            self.status =
-                                "Keine Taste erkannt. Manche Tasten (z. B. DPI) senden kein Signal an Linux.".into()
-                        }
-                        Err(e) => self.status = format!("Erkennung fehlgeschlagen: {e}"),
+                        Ok(None) => self.status = t("status.no_key_detected").into(),
+                        Err(e) => self.status = tf("status.detection_failed", &[("error", &e)]),
                     }
                 }
                 Err(_) => ctx.request_repaint_after(std::time::Duration::from_millis(100)),

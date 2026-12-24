@@ -5,6 +5,7 @@ use crate::theme::*;
 use crate::widgets::*;
 use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense, Stroke, Vec2};
 use macro_hub_core::config;
+use macro_hub_core::i18n::t;
 use macro_hub_core::input::list_input_names;
 
 impl App {
@@ -84,13 +85,15 @@ impl App {
                     ui.add_space(18.0);
                     ui.horizontal(|ui| {
                         ui.add_space(20.0);
-                        label_caps(ui, "Makros");
+                        label_caps(ui, t("side.macros"));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.add_space(14.0);
                             if ui
                                 .add(
-                                    egui::Button::new(RichText::new("+ NEU").monospace().size(12.0).color(accent))
-                                        .frame_when_inactive(false),
+                                    egui::Button::new(
+                                        RichText::new(t("side.new")).monospace().size(12.0).color(accent),
+                                    )
+                                    .frame_when_inactive(false),
                                 )
                                 .clicked()
                             {
@@ -107,7 +110,7 @@ impl App {
                             ui.add_space(14.0);
                             ui.horizontal(|ui| {
                                 ui.add_space(20.0);
-                                ui.label(RichText::new("Noch keine Makros.").color(MUTED));
+                                ui.label(RichText::new(t("side.no_macros")).color(MUTED));
                             });
                         }
                         let names: Vec<String> = self.cfg.macros.keys().cloned().collect();
@@ -131,16 +134,16 @@ impl App {
                     ui.add_space(18.0);
                     ui.horizontal(|ui| {
                         ui.add_space(20.0);
-                        label_caps(ui, "Einstellungen");
+                        label_caps(ui, t("common.settings"));
                     });
                     ui.add_space(10.0);
                     hairline(ui, LINE_SOFT);
                     for (v, name) in [
-                        (View::Appearance, "Darstellung"),
-                        (View::Devices, "Geräte"),
-                        (View::Device, "Status"),
-                        (View::Daemon, "Daemon"),
-                        (View::About, "Über"),
+                        (View::Appearance, t("nav.appearance")),
+                        (View::Devices, t("nav.devices")),
+                        (View::Device, t("nav.status")),
+                        (View::Daemon, t("nav.daemon")),
+                        (View::About, t("nav.about")),
                     ] {
                         let (rect, resp) =
                             ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());

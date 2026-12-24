@@ -1,0 +1,5 @@
+# English (UK): only what differs from en-US.
+"language.name" = "English (UK)"
+"status.color_not_saved" = "Colour not saved: {error}"
+"appearance.accent" = "Accent colour"
+"daemon.behavior" = "Behaviour"

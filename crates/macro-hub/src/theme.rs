@@ -1,4 +1,5 @@
 use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle};
+use macro_hub_core::i18n::Language;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::{fs, path::PathBuf};
@@ -17,16 +18,18 @@ pub const WARN: Color32 = Color32::from_rgb(0xf5, 0xc4, 0x51);
 
 pub const DEFAULT_ACCENT: &str = "#3ccfff";
 pub const PRESETS: [(&str, &str); 6] = [
-    ("Cyan", "#3ccfff"),
-    ("Grün", "#5bd98a"),
-    ("Violett", "#a78bfa"),
-    ("Orange", "#ff9f43"),
-    ("Rot", "#ff5c6c"),
-    ("Weiß", "#e4e4e7"),
+    ("color.cyan", "#3ccfff"),
+    ("color.green", "#5bd98a"),
+    ("color.violet", "#a78bfa"),
+    ("color.orange", "#ff9f43"),
+    ("color.red", "#ff5c6c"),
+    ("color.white", "#e4e4e7"),
 ];
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct UiConfig {
+    #[serde(default)]
+    pub language: Language,
     pub accent: String,
     /// Skalierung der gesamten Oberfläche (1.0 = egui-Standard)
     #[serde(default = "default_scale")]
@@ -55,7 +58,7 @@ fn default_scale() -> f32 {
     1.2
 }
 
-pub const SCALES: [(&str, f32); 3] = [("100 %", 1.0), ("120 %", 1.2), ("140 %", 1.4)];
+pub const SCALES: [f32; 3] = [1.0, 1.2, 1.4];
 
 impl Default for UiConfig {
     fn default() -> Self {
@@ -64,6 +67,7 @@ impl Default for UiConfig {
             scale: default_scale(),
             editor: EditorKind::default(),
             show_press_release: true,
+            language: Language::default(),
         }
     }
 }
@@ -243,5 +247,6 @@ mod tests {
         assert_eq!((ui.accent.as_str(), ui.scale), ("#ff0000", 1.4));
         assert_eq!(ui.editor, EditorKind::List);
         assert!(ui.show_press_release);
+        assert_eq!(ui.language.code(), "en-US");
     }
 }

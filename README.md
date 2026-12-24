@@ -1,83 +1,110 @@
 # Macro Hub
 
-Makros für Tastaturen und Mäuse unter Linux, in Rust. Entstanden als G-Hub-Ersatz für die G-Tasten der Logitech G915.
+Macros for keyboards and mice on Linux, written in Rust. It started as a replacement for
+Logitech G HUB to drive the G-keys of the Logitech G915.
 
-## Stand
-- `crates/hidpp`: minimaler HID++-2.0-Client über `/dev/hidraw` (keine externen Abhängigkeiten)
-- `crates/macro-hub-core`: Konfiguration, Tastennamen und Lesen der Eingabegeräte, gemeinsam für Daemon und GUI
-- `crates/macro-hubd`: der Daemon
-- `crates/macro-hub`: die GUI
-- `cargo run --example probe`: prüft, ob GKEY/MKEYS/MR-Features erreichbar sind
+## Features
+- Macros on Logitech G-keys (HID++) or on any key of other keyboards and mice
+- Key combos, mouse clicks, pauses, hold times, single press/release and repeats
+- Macro types: once, repeat while held, toggle
+- List editor or graphical editor with draggable blocks
+- Recording of key and mouse sequences
+- Background service (systemd) that picks up changes automatically
+- Interface in English (US), English (UK) and German
 
-## Plan
-1. G-Tasten per HID++ (Feature 0x8010) in den Software-Modus schalten und Events lesen
-2. Daemon `macro-hubd`: Makros aus TOML per uinput ausführen (systemd-User-Service)
-3. GUI zum Erstellen der Makros
-
-## Architektur
-Abhängigkeiten: `macro-hubd` und `macro-hub` nutzen `macro-hub-core` und `hidpp`; die GUI hängt nicht vom Daemon ab.
-
-- `macro-hub-core`: `config/` (Datenmodell, Änderungen, altes Format, Prüfung, Datei), `keys` (Tastennamen),
-  `input` (evdev-Geräte lesen, Tastenerkennung)
-- `hidpp`: Transport und Gerätesuche in `lib.rs`, G-Tasten in `gkeys.rs`
-- `macro-hubd`: `engine` (Schritte ausführen über `OutputSink`, uinput), `triggers` (Modi je Taste),
-  `supervisor` (ein Thread je Gerät, Neuverbinden, Neuladen), `backend/` (`hidpp`, `evdev`), `shared` (geteilter Zustand)
-- `macro-hub`: `app` (Zustand und Ablauf eines Frames), `views/` (Seiten und Leisten), `widgets`,
-  `steps_editor`, `theme`, `daemon` (systemd), `device` (Geräteabfrage)
-
-## Protokoll-Notizen (G915, USB, Device-Index 0xff)
-- HID++-Node: hidraw-Interface mit Usage Page 0xFF00 und Report-ID 0x10
-- Feature 0x8010 (GKEY): `getCount` -> 5; Funktion 2 mit Param `01` schaltet den Software-Modus an
-- G-Tasten-Event: `11 ff <idx> 00 <Maske>`; Bit 0..4 = G1..G5, Maske 0 = losgelassen
-- Software-Modus beim Beenden wieder abschalten (`gkeys`-Beispiel macht das)
-- Läuft parallel zu OpenRGB ohne Konflikt
-
-## Daemon `macro-hubd`
-Konfiguration: `~/.config/macro-hub/config.toml` (wird beim ersten Start mit Beispiel angelegt).
-Makros liegen als benannte Bibliothek in `[macros."Name"]`, die Tasten verweisen darauf:
-`[keys]` mit `G1 = "Name"`. Makros ohne Zuweisung sind erlaubt. Das alte Format `[keys.G1]` wird
-beim Laden automatisch übernommen.
-Schritte: `key` (Kombi, z. B. `ctrl+shift+t`), `click` (left/right/middle/side/extra, `count`), bei beiden optional `hold_ms` (Haltezeit, Standard 50), oder `action` (`press` / `release`: nur drücken oder loslassen; am Ende eines Laufs wird alles losgelassen),
-`delay_ms`, `repeat` + `steps`. Modus pro Taste: `once`, `while_held`, `toggle`.
-`MACROHUB_DEBUG=1` gibt rohe G-Tasten-Reports aus.
-Änderungen an der Datei (z. B. per GUI gespeichert) übernimmt der Daemon automatisch; bei Fehlern bleiben die alten Makros aktiv.
-
-Installation (Daemon, GUI, Dienst, Menüeintrag und Icon für den aktuellen Benutzer).
-Der Befehl installiert das neueste Release.
-Benötigt git, Rust (cargo), einen C-Compiler und systemd:
+## Installation
+This installs the latest release (daemon, GUI, service, menu entry and icon) for the current user.
+You need git, Rust (cargo), a C compiler and systemd:
 ```
 curl -fsSL https://raw.githubusercontent.com/xDrStrike/macro-hub/main/install.sh | sh
 ```
-Oder aus einem geklonten Repo:
+Or from a cloned repository:
 ```
 ./contrib/install.sh
 systemctl --user restart macro-hubd
 ```
-Danach erscheint „Macro Hub“ im Anwendungsmenü.
-Voraussetzung: Benutzer in Gruppe `input` (für /dev/hidraw* und /dev/uinput).
+"Macro Hub" then appears in your application menu.
+
+Requirement: your user is in the `input` group (for `/dev/hidraw*` and `/dev/uinput`).
 
 ## GUI `macro-hub`
-`cargo run -p macro-hub` – Makros bearbeiten (G1-G5), Tastenkombis aufnehmen, Speichern schreibt `config.toml`.
-In der grafischen Ansicht lassen sich die Kacheln mit der Maus verschieben; bei offenem „+“-Menü wird die nächste Taste oder Maustaste direkt angehängt. Die Folgen-Aufnahme erfasst auch Mausklicks.
+`cargo run -p macro-hub` – create macros, assign them to keys and save them to `config.toml`.
+In the graphical view you can drag the blocks with the mouse. While the "+" menu is open, the next
+key or mouse button is added directly. Sequence recording captures mouse clicks as well.
 
-Einstellungen: Darstellung (Makro-Editor als Liste oder grafisch, Akzentfarbe, gespeichert in `~/.config/macro-hub/ui.toml`) und Gerät
-(Verbindung, Akkuspannung, Protokoll; nur lesende HID++-Abfragen, nur auf der Geräte-Seite),
-Daemon (Status, Start/Stopp/Neustart, Autostart über `systemctl --user`, Log) und Über.
+Settings:
+- **Appearance:** language, accent color, size and macro editor (list or graphical),
+  stored in `~/.config/macro-hub/ui.toml`. The default language is English (US).
+- **Devices:** add keyboards and mice.
+- **Status:** connection, battery and protocol (read-only HID++ queries).
+- **Daemon:** status, start/stop/restart, autostart via `systemctl --user`, and log.
+- **About**
 
-## Mehrere Geräte
+## Daemon `macro-hubd`
+Configuration: `~/.config/macro-hub/config.toml` (created with an example on first start).
+Changes to the file, for example saved by the GUI, are applied automatically. If the file has errors,
+the previous macros stay active.
 
-Tasten muss man nicht abtippen: Unter Einstellungen → Geräte „Taste erkennen“ klicken und die Taste am Gerät drücken.
-Makros sind von Geräten getrennt. Die Datei kennt drei Teile:
-- `[macros."Name"]` – die Bibliothek
-- `[devices.<kurzname>]` – `backend = "hidpp"` (Logitech G-Tasten) oder `"evdev"` (beliebige Tastatur/Maus),
-  `match = "Teil des Gerätenamens"`; bei evdev `buttons = ["KEY_F13", "BTN_SIDE"]`
-- `[bindings.<kurzname>]` – `G1 = "Name"` bzw. `KEY_F13 = "Name"`
+The file has three parts. Macros are independent of devices:
+- `[macros."Name"]` – the library; macros don't need to be assigned
+- `[devices.<alias>]` – `backend = "hidpp"` (Logitech G-keys) or `"evdev"` (any keyboard or mouse),
+  `match = "part of the device name"`; for evdev `buttons = ["KEY_F13", "BTN_SIDE"]`
+- `[bindings.<alias>]` – `G1 = "Name"` or `KEY_F13 = "Name"`
 
-Das evdev-Backend liest nur mit und sperrt das Gerät nicht: Die Taste wirkt zusätzlich weiter in Programmen.
-Es werden nur Geräte geöffnet, die in `devices` stehen. `macro-hubd --check` prüft die Datei ohne Hardware.
-Tests: `cargo test --workspace`; die uinput-Tests mit Wegwerf-Gerät: `cargo test --workspace -- --ignored`.
+The old format `[keys.G1]` is converted automatically when loading.
 
-## Lizenz
+Steps:
+- `key` (combo, e.g. `ctrl+shift+t`) or `click` (left/right/middle/side/extra, `count`), both with an
+  optional `hold_ms` (default 50) or `action` (`press` / `release`: only press or release; everything
+  still held is released when a run ends)
+- `delay_ms`
+- `repeat` + `steps`
 
-GPL-3.0-or-later, siehe [LICENSE](LICENSE). Die mitgelieferten IBM-Plex-Schriften stehen unter der
-SIL Open Font License, siehe [OFL.txt](crates/macro-hub/assets/fonts/OFL.txt).
+Modes: `once`, `while_held`, `toggle`.
+
+## Multiple devices
+You don't have to type key names: under Settings → Devices, click "Detect key" and press the key on
+the device.
+
+The evdev backend only listens and does not grab the device, so the key still reaches the focused
+program. Only devices listed in `devices` are opened.
+
+## Development
+Crates:
+- `crates/hidpp`: minimal HID++ 2.0 client over `/dev/hidraw` (no external dependencies)
+- `crates/macro-hub-core`: configuration, key names, input devices and translations, shared by
+  daemon and GUI
+- `crates/macro-hubd`: the daemon
+- `crates/macro-hub`: the GUI
+
+`macro-hubd` and `macro-hub` use `macro-hub-core` and `hidpp`; the GUI does not depend on the daemon.
+
+- `macro-hub-core`: `config/` (data model, changes, old format, validation, file), `keys` (key names),
+  `input` (reading evdev devices, key detection), `record`, `blocks`, `i18n`
+- `hidpp`: transport and device discovery in `lib.rs`, G-keys in `gkeys.rs`
+- `macro-hubd`: `engine` (runs steps through `OutputSink`, uinput), `triggers` (modes per key),
+  `supervisor` (one thread per device, reconnect, reload), `backend/` (`hidpp`, `evdev`),
+  `shared` (shared state)
+- `macro-hub`: `app` (state and frame logic), `views/` (pages and bars), `widgets`, `steps_editor`,
+  `graph_editor`, `theme`, `daemon` (systemd), `device` (device queries)
+
+Translations live in `crates/macro-hub-core/locales/`. `en-US.toml` contains every key,
+`en-GB.toml` only what differs from it, `de.toml` is the German version. To add a language, copy
+`en-US.toml` to `<code>.toml`, set `language.name`, translate and rebuild; it then appears in the
+settings. The tests check that the files and the keys used in the code match.
+
+`macro-hubd --check` validates the configuration without hardware. `MACROHUB_DEBUG=1` prints raw
+G-key reports. Tests: `cargo test --workspace`; the uinput tests with a throwaway device:
+`cargo test --workspace -- --ignored`. `cargo run --example probe` checks whether the
+GKEY/MKEYS/MR features are reachable.
+
+### Protocol notes (G915, USB, device index 0xff)
+- HID++ node: hidraw interface with usage page 0xFF00 and report ID 0x10
+- Feature 0x8010 (GKEY): `getCount` returns 5; function 2 with parameter `01` enables software mode
+- G-key event: `11 ff <idx> 00 <mask>`; bits 0..4 = G1..G5, mask 0 = released
+- Disable software mode again on exit (the `gkeys` example does this)
+- Runs alongside OpenRGB without conflicts
+
+## License
+GPL-3.0-or-later, see [LICENSE](LICENSE). The bundled IBM Plex fonts are licensed under the SIL Open
+Font License, see [OFL.txt](crates/macro-hub/assets/fonts/OFL.txt).

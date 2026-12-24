@@ -1,4 +1,5 @@
 use super::{parse, validate_config, Config};
+use crate::i18n::tf;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -12,20 +13,20 @@ pub fn config_path() -> PathBuf {
     base.join("macro-hub").join("config.toml")
 }
 
-pub(super) const EXAMPLE: &str = r#"# Macro Hub: Makro-Bibliothek, Geräte und Tastenzuweisung
+pub(super) const EXAMPLE: &str = r#"# Macro Hub: macro library, devices and key assignments
 #
-# Schritte (steps):
-#   { key = "ctrl+shift+t" }          Tastenkombination
-#   { click = "left", count = 2 }     Mausklick (left/right/middle/side/extra)
-#   { delay_ms = 100 }                Pause
-#   { repeat = 3, steps = [ ... ] }   Wiederholung
+# Steps:
+#   { key = "ctrl+shift+t" }          key combo
+#   { click = "left", count = 2 }     mouse click (left/right/middle/side/extra)
+#   { delay_ms = 100 }                pause
+#   { repeat = 3, steps = [ ... ] }   repetition
 #
-# mode: "once" (Standard), "while_held" (solange gehalten), "toggle" (an/aus)
+# mode: "once" (default), "while_held", "toggle" (on/off)
 #
-# Geräte: backend "hidpp" (Logitech G-Tasten) oder "evdev" (beliebige Tastatur/Maus,
-# nur lesend; die Taste wirkt zusätzlich weiter in Programmen).
+# Devices: backend "hidpp" (Logitech G-keys) or "evdev" (any keyboard/mouse,
+# read only; the key still reaches the focused program as well).
 
-[macros."Kopieren"]
+[macros."Copy"]
 steps = [
   { key = "ctrl+c" },
 ]
@@ -36,7 +37,7 @@ match = "G915"
 gkeys = 5
 
 [bindings.g915]
-G1 = "Kopieren"
+G1 = "Copy"
 "#;
 
 pub fn load() -> Result<Config, String> {
@@ -48,7 +49,10 @@ fn load_from(path: &Path) -> Result<Config, String> {
     if !path.exists() {
         fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
         fs::write(path, EXAMPLE).map_err(|e| e.to_string())?;
-        eprintln!("Beispiel-Konfiguration angelegt: {}", path.display());
+        eprintln!(
+            "{}",
+            tf("log.example_created", &[("path", &path.display().to_string())])
+        );
     }
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     parse(&text).map_err(|e| format!("{}: {e}", path.display()))
@@ -92,7 +96,7 @@ mod tests {
         let dir = TempDir::new("example");
         let path = dir.0.join("sub/config.toml");
         let cfg = load_from(&path).unwrap();
-        assert_eq!(cfg.bindings["g915"]["G1"], "Kopieren");
+        assert_eq!(cfg.bindings["g915"]["G1"], "Copy");
         assert_eq!(fs::read_to_string(&path).unwrap(), EXAMPLE);
     }
 

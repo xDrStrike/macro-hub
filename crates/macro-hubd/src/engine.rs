@@ -1,5 +1,6 @@
 use evdev::{uinput::VirtualDevice, AttributeSet, KeyCode, KeyEvent, RelativeAxisCode};
 use macro_hub_core::config::{Action, Step, DEFAULT_HOLD_MS};
+use macro_hub_core::i18n::tf;
 use macro_hub_core::input::{KEYBOARD_NAME, MOUSE_NAME};
 use macro_hub_core::keys::{parse_button, parse_combo};
 use std::{
@@ -91,7 +92,7 @@ pub fn release_held(held: &mut Held, out: &Mutex<dyn OutputSink>) {
             out.key(code, false)
         };
         if let Err(e) = result {
-            eprintln!("Loslassen fehlgeschlagen: {e}");
+            eprintln!("{}", tf("log.release_failed", &[("error", &e.to_string())]));
         }
     }
 }

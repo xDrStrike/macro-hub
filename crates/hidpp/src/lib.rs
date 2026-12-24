@@ -78,7 +78,7 @@ pub fn find_device_by_name(name_part: &str) -> io::Result<Device> {
     }
     Err(io::Error::new(
         io::ErrorKind::NotFound,
-        format!("kein Gerät mit Namen '{name_part}' gefunden"),
+        format!("no device named '{name_part}' found"),
     ))
 }
 
@@ -162,20 +162,20 @@ impl Device {
             }
             if buf[2] == 0xFF && buf.len() > 5 {
                 // HID++-2.0-Fehlerantwort
-                return Err(io::Error::other(format!("HID++ Fehlercode 0x{:02x}", buf[5])));
+                return Err(io::Error::other(format!("HID++ error code 0x{:02x}", buf[5])));
             }
             if buf[2] == 0x8F {
                 // HID++-1.0-Fehlerantwort (z. B. ungültiger Geräte-Index am Empfänger)
                 return Err(io::Error::new(
                     io::ErrorKind::NotFound,
-                    "Gerät am Index nicht erreichbar",
+                    "device not reachable at this index",
                 ));
             }
             if buf[2] == feature_index && buf[3] == ((function << 4) | SW_ID) {
                 return Ok(buf[4..].to_vec());
             }
         }
-        Err(io::Error::new(io::ErrorKind::TimedOut, "keine Antwort"))
+        Err(io::Error::new(io::ErrorKind::TimedOut, "no response"))
     }
 
     /// Liest einen Report, wartet höchstens `timeout`. `None` bei Timeout.
@@ -220,7 +220,7 @@ impl Device {
     pub fn device_name(&mut self) -> io::Result<String> {
         let idx = self
             .feature_index(FEATURE_DEVICE_NAME)?
-            .ok_or_else(|| io::Error::other("kein DEVICE_NAME"))?;
+            .ok_or_else(|| io::Error::other("no DEVICE_NAME feature"))?;
         let len = self.call(idx, 0, &[])?[0] as usize;
         let mut name = Vec::new();
         while name.len() < len {

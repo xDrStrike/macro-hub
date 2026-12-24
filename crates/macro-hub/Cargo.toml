@@ -1,6 +1,6 @@
 [package]
 name = "macro-hub"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "GUI von Macro Hub zum Bearbeiten der Makros"
@@ -8,6 +8,6 @@ description = "GUI von Macro Hub zum Bearbeiten der Makros"
 [dependencies]
 eframe = "0.38.1"
 macro-hub-core = { path = "../macro-hub-core" }
-hidpp = { version = "0.1.0", path = "../hidpp" }
+hidpp = { version = "0.1.1", path = "../hidpp" }
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"

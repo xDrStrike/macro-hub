@@ -3,6 +3,7 @@ use crate::app::{App, View};
 use crate::theme::*;
 use crate::widgets::*;
 use eframe::egui::{self, Color32, RichText};
+use macro_hub_core::i18n::t;
 
 impl App {
     pub(crate) fn top_bar(&mut self, ui: &mut egui::Ui, accent: Color32) {
@@ -17,16 +18,16 @@ impl App {
                     ui.label(RichText::new("MACRO HUB").font(mono_medium(14.0)));
                     if self.view != View::Macros {
                         ui.add_space(14.0);
-                        label_caps(ui, "Einstellungen");
+                        label_caps(ui, t("common.settings"));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if self.view == View::Macros {
-                            if primary_button(ui, "Speichern", accent).clicked() && self.dirty {
+                            if primary_button(ui, t("common.save"), accent).clicked() && self.dirty {
                                 self.save();
                             }
                             if ui
                                 .add(
-                                    egui::Button::new(RichText::new("Neu laden").color(MUTED))
+                                    egui::Button::new(RichText::new(t("bar.reload")).color(MUTED))
                                         .frame_when_inactive(false),
                                 )
                                 .clicked()
@@ -37,10 +38,10 @@ impl App {
                                 self.ui_cfg = ui_cfg;
                             }
                             if self.dirty {
-                                label_caps(ui, "Ungespeichert");
+                                label_caps(ui, t("common.unsaved"));
                             }
                             if ui
-                                .add(egui::Button::new(RichText::new("Einstellungen").color(MUTED)))
+                                .add(egui::Button::new(RichText::new(t("common.settings")).color(MUTED)))
                                 .clicked()
                             {
                                 self.view = View::Appearance;
@@ -48,8 +49,7 @@ impl App {
                             }
                         } else if ui
                             .add(
-                                egui::Button::new(RichText::new("← Zurück zu den Makros").color(MUTED))
-                                    .frame_when_inactive(false),
+                                egui::Button::new(RichText::new(t("bar.back")).color(MUTED)).frame_when_inactive(false),
                             )
                             .clicked()
                         {
