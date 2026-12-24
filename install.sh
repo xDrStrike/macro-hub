@@ -1,5 +1,5 @@
 #!/bin/sh
-# Lädt Macro Hub von GitHub, baut ihn und installiert ihn für den aktuellen Benutzer:
+# Lädt das neueste Release von Macro Hub von GitHub, baut es und installiert es für den aktuellen Benutzer:
 #   curl -fsSL https://raw.githubusercontent.com/xDrStrike/macro-hub/main/install.sh | sh
 set -eu
 
@@ -19,7 +19,13 @@ main() {
 
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
-    git clone --quiet --depth 1 "$REPO" "$tmp/macro-hub" || die "Download von $REPO fehlgeschlagen."
+    # Höchste Version unter den Tags "vX.Y.Z"; Vorabversionen wie "v1.0.0-rc1" zählen nicht.
+    tags=$(git ls-remote --tags --refs --sort=-v:refname "$REPO" 'v*') || die "$REPO ist nicht erreichbar."
+    tag=$(printf '%s\n' "$tags" | sed -n 's|.*refs/tags/\(v[0-9][0-9.]*\)$|\1|p' | head -n 1)
+    [ -n "$tag" ] || die "in $REPO gibt es noch kein Release."
+    echo "Installiere Macro Hub $tag"
+    git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$tag" "$REPO" "$tmp/macro-hub" ||
+        die "Download von $tag fehlgeschlagen."
     "$tmp/macro-hub/contrib/install.sh"
     systemctl --user restart macro-hubd
 

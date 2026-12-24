@@ -43,6 +43,7 @@ Schritte: `key` (Kombi, z. B. `ctrl+shift+t`), `click` (left/right/middle/side/e
 Änderungen an der Datei (z. B. per GUI gespeichert) übernimmt der Daemon automatisch; bei Fehlern bleiben die alten Makros aktiv.
 
 Installation (Daemon, GUI, Dienst, Menüeintrag und Icon für den aktuellen Benutzer).
+Der Befehl installiert das neueste Release.
 Benötigt git, Rust (cargo), einen C-Compiler und systemd:
 ```
 curl -fsSL https://raw.githubusercontent.com/xDrStrike/macro-hub/main/install.sh | sh
